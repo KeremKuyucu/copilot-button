@@ -32,7 +32,6 @@ struct Config {
     Action       action4           = Action::None;
     Action       holdAction        = Action::CustomApp;
     std::wstring customAppPath     = L"C:\\Users\\kerem\\AppData\\Local\\Programs\\antigravity\\Antigravity.exe";
-    bool         windowsHelloLight = true;
 
     // Tıklama ve basılı tutma zamanlamaları (milisaniye)
     DWORD        doubleTapMs        = 250;

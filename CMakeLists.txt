@@ -19,7 +19,6 @@ set(SOURCES
     src/MicOverlay.cpp
     src/MediaTracker.cpp
     src/Osd.cpp
-    src/HelloLight.cpp
     resources/app.rc
 )
 

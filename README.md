@@ -20,7 +20,7 @@ Run `CopilotButton.exe`. By default, it moves itself to `%LOCALAPPDATA%\CopilotB
 
 ## Configuration
 
-There is no external `config.ini`. Edit the values in `include/Config.hpp` (actions, `customAppPath`, `windowsHelloLight`, timings, sound, and OSD options) and rebuild.
+There is no external `config.ini`. Edit the values in `include/Config.hpp` (actions, `customAppPath`, timings, sound, and OSD options) and rebuild.
 
 ## Building
 
