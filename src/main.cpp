@@ -17,7 +17,6 @@
 #include "Osd.hpp"
 #include "Tray.hpp"
 #include "AppRegister.hpp"
-#include "HelloLight.hpp"
 
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "user32.lib")
@@ -43,7 +42,6 @@ static MicOverlay*     g_pMicOverlay     = nullptr;
 static MediaTracker*   g_pMediaTracker   = nullptr;
 static KeyHook*        g_pHook           = nullptr;
 static TrayManager*    g_pTray           = nullptr;
-static HelloLight*     g_pHelloLight     = nullptr;
 static UINT            g_uTaskbarRestart = 0;
 static HANDLE          g_hAppMutex       = nullptr;
 static bool            g_isPortable      = false;
@@ -250,12 +248,6 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int) {
     bool initialMicMute = GetMicMuteState();
     micOverlay.SetMuted(initialMicMute);
 
-    // ── Windows Hello Ekran Işığı (Varsayılan Açık) ──────────────────
-    HelloLight helloLight;
-    g_pHelloLight = &helloLight;
-    helloLight.Init(hInst);
-    helloLight.SetEnabled(g_cfg.windowsHelloLight);
-
     // ── Sistem Tepsisi (Tray Icon) ───────────────────────────────────
     TrayManager tray;
     g_pTray = &tray;
@@ -300,10 +292,6 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int) {
 
     bool installed = hook.Install(
         [&](Action act) {
-            if (act == g_cfg.action1 && g_pHelloLight && g_pHelloLight->IsSessionActive()) {
-                g_pHelloLight->ToggleSessionOverlay();
-                return;
-            }
             DispatchAction(act, g_cfg);
 
             bool m = GetMicMuteState();
@@ -321,8 +309,6 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int) {
         mediaTracker.Stop();
         g_pMediaTracker = nullptr;
         UnregisterMicNotification();
-        helloLight.Destroy();
-        g_pHelloLight = nullptr;
         micOverlay.Destroy();
         g_pMicOverlay = nullptr;
         tray.Uninstall();
@@ -345,8 +331,6 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int) {
     mediaTracker.Stop();
     g_pMediaTracker = nullptr;
     UnregisterMicNotification();
-    helloLight.Destroy();
-    g_pHelloLight = nullptr;
     micOverlay.Destroy();
     g_pMicOverlay = nullptr;
     tray.Uninstall();
