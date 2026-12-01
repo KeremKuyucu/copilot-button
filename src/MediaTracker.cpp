@@ -219,6 +219,32 @@ struct MediaTracker::Impl : std::enable_shared_from_this<Impl> {
         }
     }
 
+    void ClearCurrentTrack() {
+        bool hadTrack = false;
+        {
+            std::lock_guard<std::mutex> lk(trackMutex);
+            hadTrack = !currentTrack.title.empty() ||
+                       !currentTrack.artist.empty() ||
+                       !currentTrack.album.empty() ||
+                       !currentTrack.sourceApp.empty() ||
+                       currentTrack.isPlaying ||
+                       !currentTrack.thumbnailData.empty();
+            currentTrack = {};
+        }
+        {
+            std::lock_guard<std::mutex> lkThumb(thumbMutex);
+            pendingThumb = {};
+        }
+        if (hadTrack) {
+            EmitCallback(TrackInfo{});
+        }
+    }
+
+    static bool IsSessionInactive(GlobalSystemMediaTransportControlsSessionPlaybackStatus status) {
+        return status == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Closed ||
+               status == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Stopped;
+    }
+
     void UpdateCurrentSession() {
         if (!running.load()) return;
 
@@ -257,7 +283,7 @@ struct MediaTracker::Impl : std::enable_shared_from_this<Impl> {
                         } catch (...) {}
                     }
 
-                    // Çalan oturum yoksa, Spotify'ı veya bilinen müzik oynatıcısını tercih et
+                    // Çalan oturum yoksa, aktif/duraklatılmış Spotify oturumunu tercih et
                     if (!isPlaying) {
                         GlobalSystemMediaTransportControlsSession spotifySession{ nullptr };
                         for (auto const& session : sessions) {
@@ -265,8 +291,11 @@ struct MediaTracker::Impl : std::enable_shared_from_this<Impl> {
                                 std::wstring aumid = session.SourceAppUserModelId().c_str();
                                 std::wstring friendly = GetFriendlyMediaSource(aumid);
                                 if (friendly == L"Spotify") {
-                                    spotifySession = session;
-                                    break;
+                                    auto pb = session.GetPlaybackInfo();
+                                    if (!pb || !IsSessionInactive(pb.PlaybackStatus())) {
+                                        spotifySession = session;
+                                        break;
+                                    }
                                 }
                             } catch (...) {}
                         }
@@ -287,15 +316,9 @@ struct MediaTracker::Impl : std::enable_shared_from_this<Impl> {
         }
 
         if (matchedSession) {
-            SyncPlaybackInfo(matchedSession);
             SyncMediaProperties(matchedSession);
         } else {
-            TrackInfo emptyTrack;
-            {
-                std::lock_guard<std::mutex> lk(trackMutex);
-                currentTrack = emptyTrack;
-            }
-            EmitCallback(emptyTrack);
+            ClearCurrentTrack();
         }
     }
 
@@ -306,18 +329,24 @@ struct MediaTracker::Impl : std::enable_shared_from_this<Impl> {
             auto playbackInfo = session.GetPlaybackInfo();
             if (!playbackInfo || !running.load()) return;
 
-            bool playing = (playbackInfo.PlaybackStatus() == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing);
-            bool changed = false;
-            TrackInfo copy;
-
+            auto status = playbackInfo.PlaybackStatus();
             {
                 std::lock_guard<std::mutex> lkSess(sessionMutex);
                 if (currentSession != session) return;
             }
 
+            if (IsSessionInactive(status)) {
+                ClearCurrentTrack();
+                return;
+            }
+
+            bool playing = (status == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing);
+            bool changed = false;
+            TrackInfo copy;
+
             {
                 std::lock_guard<std::mutex> lk(trackMutex);
-                if (currentTrack.isPlaying != playing) {
+                if (!currentTrack.title.empty() && currentTrack.isPlaying != playing) {
                     currentTrack.isPlaying = playing;
                     changed = true;
                 }
@@ -334,13 +363,38 @@ struct MediaTracker::Impl : std::enable_shared_from_this<Impl> {
         if (!running.load() || !session) return;
 
         try {
+            auto playbackInfo = session.GetPlaybackInfo();
+            if (!running.load()) return;
+            if (playbackInfo && IsSessionInactive(playbackInfo.PlaybackStatus())) {
+                std::lock_guard<std::mutex> lkSess(sessionMutex);
+                if (currentSession == session) {
+                    ClearCurrentTrack();
+                }
+                return;
+            }
+
             auto props = session.TryGetMediaPropertiesAsync().get();
-            if (!props || !running.load()) return;
+            if (!running.load()) return;
+            if (!props) {
+                std::lock_guard<std::mutex> lkSess(sessionMutex);
+                if (currentSession == session) {
+                    ClearCurrentTrack();
+                }
+                return;
+            }
 
             TrackInfo fresh;
             fresh.title  = props.Title().c_str();
             fresh.artist = props.Artist().c_str();
             fresh.album  = props.AlbumTitle().c_str();
+
+            if (fresh.title.empty()) {
+                std::lock_guard<std::mutex> lkSess(sessionMutex);
+                if (currentSession == session) {
+                    ClearCurrentTrack();
+                }
+                return;
+            }
 
             std::wstring rawAumid = session.SourceAppUserModelId().c_str();
             fresh.sourceApp = GetFriendlyMediaSource(rawAumid);
@@ -349,7 +403,6 @@ struct MediaTracker::Impl : std::enable_shared_from_this<Impl> {
                 fresh.artist = fresh.sourceApp;
             }
 
-            auto playbackInfo = session.GetPlaybackInfo();
             fresh.isPlaying = playbackInfo && (playbackInfo.PlaybackStatus() == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing);
 
             {
@@ -394,7 +447,12 @@ struct MediaTracker::Impl : std::enable_shared_from_this<Impl> {
                     thumbCv.notify_one();
                 }
             } catch (...) {}
-        } catch (...) {}
+        } catch (...) {
+            std::lock_guard<std::mutex> lkSess(sessionMutex);
+            if (currentSession == session && running.load()) {
+                ClearCurrentTrack();
+            }
+        }
     }
 
     void ShutdownWinRT() {
