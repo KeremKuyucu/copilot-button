@@ -1296,10 +1296,10 @@ void OsdManager::CheckFullscreenAndTaskbarState() {
         return;
     }
 
-    // Şarkı başlığı yoksa gizle
-    if (m_mediaTitle.empty()) {
+    // Aktif medya veya şarkı başlığı yoksa gösterme
+    if (!m_hasActiveMedia || m_mediaTitle.empty()) {
         m_probeActive.store(false);
-        if (IsWindowVisible(m_mediaHwnd)) {
+        if (m_hasActiveMedia && m_mediaTitle.empty()) {
             HideMediaTrack();
         }
         return;
@@ -1365,6 +1365,8 @@ void OsdManager::HideMediaTrack() {
         ShowWindow(m_mediaHwnd, SW_HIDE);
         m_mediaAlpha = 0;
         SetLayeredWindowAttributes(m_mediaHwnd, MEDIA_COLOR_KEY, 0, LWA_COLORKEY | LWA_ALPHA);
+        m_mediaTitle.clear();
+        m_mediaArtist.clear();
     }
 }
 
@@ -1475,7 +1477,7 @@ void OsdManager::ShowMediaTrack(const std::wstring& songTitle,
         m_suppressedByFullscreen = false;
         m_suppressedBySpace = false;
 
-        if (IsWindowVisible(m_mediaHwnd) && !wasSuppressed && !trackChanged && !playChanged && !thumbChanged && !thumbResize) {
+        if (IsWindowVisible(m_mediaHwnd) && !wasSuppressed && m_mediaAlpha == 255 && !trackChanged && !playChanged && !thumbChanged && !thumbResize) {
             return;
         }
 
@@ -1956,6 +1958,10 @@ LRESULT CALLBACK OsdManager::MediaWndProc(HWND hwnd, UINT msg, WPARAM wParam, LP
                         mgr->m_mediaAlpha = 0;
                         KillTimer(hwnd, TIMER_ID_MEDIA_FADE_OUT);
                         ShowWindow(hwnd, SW_HIDE);
+                        if (!mgr->m_hasActiveMedia) {
+                            mgr->m_mediaTitle.clear();
+                            mgr->m_mediaArtist.clear();
+                        }
                     }
                     SetLayeredWindowAttributes(hwnd, MEDIA_COLOR_KEY, static_cast<BYTE>(mgr->m_mediaAlpha), LWA_COLORKEY | LWA_ALPHA);
                     return 0;
