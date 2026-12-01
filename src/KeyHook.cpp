@@ -39,6 +39,11 @@ static bool IsShiftKey(DWORD vk) {
 }
 
 static bool IsCopilotKey(const KBDLLHOOKSTRUCT* kb) {
+    // VK_PACKET (ör. Chrome Uzak Masaüstü KEYEVENTF_UNICODE) olaylarında scanCode
+    // donanım tarama kodu değil UTF-16 karakter kodudur ('n' = 0x6E == SC_COP).
+    if (kb->vkCode == VK_PACKET) {
+        return false;
+    }
     return (kb->vkCode == VK_COP1 ||
             kb->vkCode == VK_COP2 ||
             (kb->scanCode & 0xFF) == SC_COP);
