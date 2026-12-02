@@ -9,6 +9,7 @@
 #include <vector>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <thread>
 
 struct TrackInfo {
@@ -36,8 +37,14 @@ public:
 
     TrackInfo GetCurrentTrack() const;
 
+    // Aktif SMTC medya oturumuna klavye olayı üretmeden doğrudan medya komutu gönderir.
+    static bool TrySendMediaCommand(WORD vk);
+
 private:
     struct Impl;
+
+    static std::mutex          s_activeImplMutex;
+    static std::weak_ptr<Impl> s_activeImpl;
 
     std::shared_ptr<Impl> m_impl;
     std::thread           m_workerThread;

@@ -1,5 +1,6 @@
 // Audio.cpp – Core Audio COM ile ses yönetimi ve harici bildirim izleme
 #include "Audio.hpp"
+#include "MediaTracker.hpp"
 #include <mmdeviceapi.h>
 #include <endpointvolume.h>
 #include <mmsystem.h>
@@ -102,12 +103,21 @@ void ToggleDeafen() {
 //  Medya tuşları (SendInput)
 // ─────────────────────────────────────────────
 void SendMediaKey(WORD vk) {
+    // Önce aktif SMTC oturumuna doğrudan komut gönder (hiç tuş enjeksiyonu yapmaz)
+    if (MediaTracker::TrySendMediaCommand(vk)) {
+        return;
+    }
+
+    // Aktif SMTC oturumu yoksa genişletilmiş medya tuşu olarak SendInput'a düş
     INPUT in[2] = {};
     in[0].type       = INPUT_KEYBOARD;
     in[0].ki.wVk     = vk;
+    in[0].ki.wScan   = 0;
+    in[0].ki.dwFlags = KEYEVENTF_EXTENDEDKEY;
     in[1].type       = INPUT_KEYBOARD;
     in[1].ki.wVk     = vk;
-    in[1].ki.dwFlags = KEYEVENTF_KEYUP;
+    in[1].ki.wScan   = 0;
+    in[1].ki.dwFlags = KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP;
     SendInput(2, in, sizeof(INPUT));
 }
 
