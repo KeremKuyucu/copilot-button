@@ -487,6 +487,9 @@ struct MediaTracker::Impl : std::enable_shared_from_this<Impl> {
     }
 };
 
+std::mutex                       MediaTracker::s_activeImplMutex;
+std::weak_ptr<MediaTracker::Impl> MediaTracker::s_activeImpl;
+
 MediaTracker::MediaTracker() = default;
 
 MediaTracker::~MediaTracker() {
@@ -500,6 +503,11 @@ bool MediaTracker::Start(TrackChangeCallback cb) {
     impl->callback = std::move(cb);
     impl->running.store(true);
     m_impl = impl;
+
+    {
+        std::lock_guard<std::mutex> lk(s_activeImplMutex);
+        s_activeImpl = impl;
+    }
 
     // Asenkron WinRT başlatma: UI / STA thread'ini ASLA bloklamaz!
     // Tuş yakalama kancası ve tepsi simgesi anında hazır olur.
@@ -515,6 +523,13 @@ bool MediaTracker::Start(TrackChangeCallback cb) {
 
 void MediaTracker::Stop() {
     auto impl = std::move(m_impl);
+    {
+        std::lock_guard<std::mutex> lk(s_activeImplMutex);
+        auto active = s_activeImpl.lock();
+        if (active == impl) {
+            s_activeImpl.reset();
+        }
+    }
     if (!impl) {
         if (m_workerThread.joinable()) m_workerThread.join();
         if (m_thumbThread.joinable()) m_thumbThread.join();
@@ -543,4 +558,46 @@ TrackInfo MediaTracker::GetCurrentTrack() const {
     if (!impl) return {};
     std::lock_guard<std::mutex> lk(impl->trackMutex);
     return impl->currentTrack;
+}
+
+bool MediaTracker::TrySendMediaCommand(WORD vk) {
+    if (vk != VK_MEDIA_PLAY_PAUSE && vk != VK_MEDIA_NEXT_TRACK && vk != VK_MEDIA_PREV_TRACK) {
+        return false;
+    }
+
+    std::shared_ptr<Impl> impl;
+    {
+        std::lock_guard<std::mutex> lk(s_activeImplMutex);
+        impl = s_activeImpl.lock();
+    }
+    if (!impl || !impl->running.load()) {
+        return false;
+    }
+
+    GlobalSystemMediaTransportControlsSession session{ nullptr };
+    {
+        std::lock_guard<std::mutex> lk(impl->sessionMutex);
+        session = impl->currentSession;
+    }
+    if (!session) {
+        return false;
+    }
+
+    try {
+        switch (vk) {
+            case VK_MEDIA_PLAY_PAUSE:
+                session.TryTogglePlayPauseAsync();
+                return true;
+            case VK_MEDIA_NEXT_TRACK:
+                session.TrySkipNextAsync();
+                return true;
+            case VK_MEDIA_PREV_TRACK:
+                session.TrySkipPreviousAsync();
+                return true;
+            default:
+                return false;
+        }
+    } catch (...) {
+        return false;
+    }
 }
