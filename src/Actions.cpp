@@ -6,9 +6,6 @@
 #include <windows.h>
 #include <shellapi.h>
 
-#pragma comment(lib, "user32.lib")
-#pragma comment(lib, "shell32.lib")
-
 static std::wstring GetAppName(const std::wstring& path) {
     if (path.find(L"Gemini") != std::wstring::npos) return L"Gemini";
     if (path.find(L"spotify:") != std::wstring::npos) return L"Spotify";
@@ -93,4 +90,15 @@ void DispatchAction(Action act, const Config& cfg) {
         default:
             break;
     }
+}
+
+void HandlePttStateChanged(bool active, bool silent, const Config& cfg) {
+    SetMicMuteState(!active);
+    if (silent) {
+        return;
+    }
+    if (cfg.soundFxEnabled) {
+        PlayMicSound(!active);
+    }
+    OsdManager::Instance().ShowTip(active ? L"🎙️ PTT — Active" : L"🎙️ PTT — Muted");
 }

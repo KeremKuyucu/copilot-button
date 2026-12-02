@@ -18,13 +18,6 @@
 #include "Tray.hpp"
 #include "AppRegister.hpp"
 
-#pragma comment(lib, "ole32.lib")
-#pragma comment(lib, "user32.lib")
-#pragma comment(lib, "shell32.lib")
-#pragma comment(lib, "gdi32.lib")
-#pragma comment(lib, "dwmapi.lib")
-#pragma comment(lib, "advapi32.lib")
-
 // ─────────────────────────────────────────────
 //  Özel mesajlar (Thread-safe dahili bildirimler)
 // ─────────────────────────────────────────────
@@ -166,6 +159,10 @@ static bool EnsureSingleInstance() {
 //  WinMain – Giriş noktası
 // ─────────────────────────────────────────────
 int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int) {
+    if (HasCommandLineFlag(L"--version") || HasCommandLineFlag(L"/version")) {
+        return 0;
+    }
+
     // ── Kaldırma (Uninstall) argümanı denetimi ────────────────────────
     if (HasCommandLineFlag(L"--uninstall") || HasCommandLineFlag(L"/uninstall")) {
         bool silent = (HasCommandLineFlag(L"--silent") ||
@@ -298,9 +295,10 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int) {
             PostMessageW(hWnd, WM_USER_MIC_STATE_CHANGED, m ? 1 : 0, 0);
         },
         hWnd,
-        [hWnd](bool isMuted) {
-            if (hWnd && IsWindow(hWnd)) {
-                PostMessageW(hWnd, WM_USER_MIC_STATE_CHANGED, isMuted ? 1 : 0, 0);
+        [hWnd](bool active, bool silent) {
+            HandlePttStateChanged(active, silent, g_cfg);
+            if (!silent && hWnd && IsWindow(hWnd)) {
+                PostMessageW(hWnd, WM_USER_MIC_STATE_CHANGED, active ? 0 : 1, 0);
             }
         }
     );

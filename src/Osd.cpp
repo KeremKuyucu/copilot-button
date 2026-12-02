@@ -15,14 +15,6 @@
 #include <cwctype>
 #include <memory>
 
-#pragma comment(lib, "user32.lib")
-#pragma comment(lib, "gdi32.lib")
-#pragma comment(lib, "dwmapi.lib")
-#pragma comment(lib, "shell32.lib")
-#pragma comment(lib, "gdiplus.lib")
-#pragma comment(lib, "shlwapi.lib")
-#pragma comment(lib, "msimg32.lib")
-
 // ─────────────────────────────────────────────
 //  DWM Sabitleri
 // ─────────────────────────────────────────────
@@ -222,7 +214,8 @@ void OsdManager::Init(HWND hostWnd) {
     HookTaskbarEvents();
 
     if (m_hostWnd) {
-        APPBARDATA abd = { sizeof(abd) };
+        APPBARDATA abd = {};
+        abd.cbSize = sizeof(abd);
         abd.hWnd = m_hostWnd;
         abd.uCallbackMessage = WM_USER + 104; // WM_USER_APPBAR_NOTIFY
         SHAppBarMessage(ABM_NEW, &abd);
@@ -251,7 +244,8 @@ void OsdManager::UpdateConfig(const Config& cfg) {
 void OsdManager::Destroy() {
     StopTaskbarProbe();
     if (m_hostWnd) {
-        APPBARDATA abd = { sizeof(abd) };
+        APPBARDATA abd = {};
+        abd.cbSize = sizeof(abd);
         abd.hWnd = m_hostWnd;
         SHAppBarMessage(ABM_REMOVE, &abd);
     }
@@ -639,7 +633,8 @@ bool OsdManager::IsFullscreenAppActive(HWND selfWnd) {
     HMONITOR hMon = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
     if (!hMon) return false;
 
-    MONITORINFO mi = { sizeof(mi) };
+    MONITORINFO mi = {};
+    mi.cbSize = sizeof(mi);
     if (!GetMonitorInfoW(hMon, &mi)) {
         return false;
     }
@@ -681,7 +676,8 @@ bool OsdManager::IsTaskbarVisible() {
     // Görev çubuğunun ekran alanı kontrolü (otomatik gizlenme durumunda ekran dışına taşar)
     HMONITOR hMon = MonitorFromWindow(hTaskbar, MONITOR_DEFAULTTONEAREST);
     if (hMon) {
-        MONITORINFO mi = { sizeof(mi) };
+        MONITORINFO mi = {};
+        mi.cbSize = sizeof(mi);
         if (GetMonitorInfoW(hMon, &mi)) {
             if (rcTb.bottom <= mi.rcMonitor.top + 4 ||
                 rcTb.top >= mi.rcMonitor.bottom - 4 ||
@@ -1871,7 +1867,7 @@ LRESULT CALLBACK OsdManager::MediaWndProc(HWND hwnd, UINT msg, WPARAM wParam, LP
                 }
 
                 if (!mgr->m_isTrackingMouse) {
-                    TRACKMOUSEEVENT tme = { sizeof(tme) };
+                    TRACKMOUSEEVENT tme = {};
                     tme.cbSize = sizeof(tme);
                     tme.dwFlags = TME_LEAVE;
                     tme.hwndTrack = hwnd;

@@ -16,6 +16,7 @@ A small Windows utility I built for myself to remap my laptop's Copilot key (`LW
 Run `CopilotButton.exe`. By default, it moves itself to `%LOCALAPPDATA%\CopilotButton\`, registers with Windows (including startup), and runs in the system tray.
 
 - **Portable mode:** Run with `--portable` or place an empty `portable.flag` file next to the executable to run from the current folder without registry/startup entries.
+- **Version check:** Run `CopilotButton.exe --version` to exit immediately with code `0` without relocating or starting the tray UI.
 - **Uninstall:** Remove from **Windows Settings > Installed apps** or run `CopilotButton.exe --uninstall --silent`.
 
 ## Configuration
@@ -24,19 +25,18 @@ There is no external `config.ini`. Edit the values in `include/Config.hpp` (acti
 
 ## Building
 
-Requires Windows 10/11 (64-bit) and either MinGW-w64 (GCC 11+, C++20) or MSVC / CMake 3.20+.
+Requires Windows 10/11 (64-bit) and MSYS2 MinGW-w64 UCRT64 (`g++` 11+, C++20, `windres`, `cppwinrt`, CMake 3.20+, Ninja).
 
-**MinGW:**
+**MinGW (Direct):**
 ```cmd
 scripts\build.bat
 ```
 
-**CMake:**
-```cmd
-mkdir build
-cd build
-cmake .. -DCMAKE_BUILD_TYPE=Release
-cmake --build . --config Release
+**CMake + Ninja (MSYS2 UCRT64) & Unit Tests:**
+```bash
+cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -G "Ninja"
+cmake --build build --config Release --parallel
+ctest --test-dir build --output-on-failure
 ```
 
 ## License

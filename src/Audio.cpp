@@ -6,9 +6,6 @@
 #include <mmsystem.h>
 #include <objbase.h>
 
-#pragma comment(lib, "ole32.lib")
-#pragma comment(lib, "winmm.lib")
-
 // ─────────────────────────────────────────────
 //  IAudioEndpointVolume alma yardımcısı
 // ─────────────────────────────────────────────
