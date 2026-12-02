@@ -1,6 +1,6 @@
 # Copilot Button — System Architecture
 
-This document describes the internal architecture, threading and Win32 message-loop model, `WH_KEYBOARD_LL` Copilot key capture state machine, known edge cases, and hardware timing characterization workflow for **Copilot Button** (v3.3.1, Win32 / C++20).
+This document describes the internal architecture, threading and Win32 message-loop model, `WH_KEYBOARD_LL` Copilot key capture state machine, known edge cases, and hardware timing characterization workflow for **Copilot Button** (v3.5.0, Win32 / C++20).
 
 ---
 
