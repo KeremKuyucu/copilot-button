@@ -1,9 +1,6 @@
 #include "Tray.hpp"
 #include <windowsx.h>
 
-#pragma comment(lib, "shell32.lib")
-#pragma comment(lib, "user32.lib")
-
 #ifndef NIN_SELECT
 #  define NIN_SELECT (WM_USER + 0)
 #endif

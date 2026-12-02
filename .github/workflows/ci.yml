@@ -4,25 +4,70 @@ on:
   push:
     branches:
       - main
-      - master
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.github/releases/**'
+      - 'LICENSE'
   pull_request:
+    branches:
+      - main
+  workflow_call:
+    inputs:
+      upload_artifact:
+        description: 'Upload unsigned CopilotButton.exe artifact'
+        required: false
+        type: boolean
+        default: false
   workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_call' }}
 
 jobs:
   build:
-    name: Build & Verify (Windows)
+    name: Build & Verify (Windows UCRT64)
     runs-on: windows-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Source Sync Check
+        shell: pwsh
+        run: |
+          $cmake = Get-Content -Path "CMakeLists.txt" -Raw
+          $bat   = Get-Content -Path "scripts\build.bat" -Raw
+          $cpps  = Get-ChildItem -Path "src" -Filter "*.cpp" | Sort-Object Name
+
+          if ($cpps.Count -eq 0) {
+            throw "No .cpp files found under src/"
+          }
+
+          $missing = @()
+          foreach ($f in $cpps) {
+            $rel = "src/$($f.Name)"
+            if ($cmake -notmatch [regex]::Escape($rel)) {
+              $missing += "$rel missing from CMakeLists.txt"
+            }
+            if ($bat -notmatch [regex]::Escape($rel)) {
+              $missing += "$rel missing from scripts/build.bat"
+            }
+          }
+
+          if ($missing.Count -gt 0) {
+            $missing | ForEach-Object { Write-Error $_ }
+            throw "Source sync check failed."
+          }
+          Write-Host "All $($cpps.Count) source files in src/ are synced in CMakeLists.txt and scripts/build.bat."
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
 
-      - name: Verify Python scripts
+      - name: Release Script Check
         shell: pwsh
         run: |
           python -m py_compile .github/scripts/generate_release_notes.py
@@ -44,12 +89,29 @@ jobs:
         run: |
           cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -G "Ninja"
 
-      - name: Build Binary (CMake)
+      - name: Strict Build (CMake + Ninja)
         shell: msys2 {0}
         run: |
           cmake --build build --config Release --parallel
 
-      - name: Verify Built Binary
+      - name: Static Linking Check
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          dlls="$(objdump -p CopilotButton.exe | grep -i "DLL Name:" || true)"
+          echo "$dlls"
+          if echo "$dlls" | grep -qiE "(libstdc\+\+|libgcc|libwinpthread|msys-)"; then
+            echo "ERROR: Dynamic MinGW/MSYS runtime DLL dependency detected!" >&2
+            exit 1
+          fi
+          echo "Static linking verified: no forbidden runtime DLLs."
+
+      - name: Run Unit Tests (CTest)
+        shell: msys2 {0}
+        run: |
+          ctest --test-dir build --output-on-failure
+
+      - name: Clean-Environment CLI Smoke Test
         shell: pwsh
         run: |
           $exe = "${{ github.workspace }}\CopilotButton.exe"
@@ -58,3 +120,20 @@ jobs:
           }
           $sizeKB = [math]::Round((Get-Item $exe).Length / 1KB, 2)
           Write-Host "CopilotButton.exe built successfully ($sizeKB KB)"
+
+          & $exe --version | Out-Null
+          if ($LASTEXITCODE -ne 0) {
+            throw "Smoke test failed: CopilotButton.exe --version exited with $LASTEXITCODE"
+          }
+          if (-not (Test-Path $exe)) {
+            throw "Smoke test failed: CopilotButton.exe relocated or deleted itself!"
+          }
+          Write-Host "Clean-environment CLI smoke test passed (--version exited 0)."
+
+      - name: Upload Unsigned Binary Artifact
+        if: ${{ inputs.upload_artifact }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: copilot-button-unsigned
+          path: CopilotButton.exe
+          retention-days: 1

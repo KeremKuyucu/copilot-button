@@ -5,24 +5,24 @@
 #include <windows.h>
 #include <functional>
 #include "Config.hpp"
+#include "KeyHookLogic.hpp"
 
 // ─────────────────────────────────────────────
 //  Timer ID'leri
 // ─────────────────────────────────────────────
-static constexpr UINT TIMER_ID_HOLD       = 1;  // Basılı tutma algılama (HoldMs)
-static constexpr UINT TIMER_ID_MULTIPRESS = 2;  // Çok tık toplama (DoubleTapMs)
-static constexpr UINT TIMER_ID_WIN_PASS   = 3;  // 25ms Win geçirme gecikmesi (PassModifiers)
-static constexpr UINT TIMER_ID_SHIFT_PASS = 4;  // 15ms Shift geçirme gecikmesi (PassShiftOnly)
+static constexpr UINT TIMER_ID_HOLD       = static_cast<UINT>(HookTimer::Hold);
+static constexpr UINT TIMER_ID_MULTIPRESS = static_cast<UINT>(HookTimer::MultiPress);
+static constexpr UINT TIMER_ID_WIN_PASS   = static_cast<UINT>(HookTimer::WinPass);
 
 using ActionCallback   = std::function<void(Action)>;
-using MicStateCallback = std::function<void(bool isMuted)>;
+using PttStateCallback = std::function<void(bool active, bool silent)>;
 
 class KeyHook {
 public:
     KeyHook() = default;
     ~KeyHook();
 
-    bool Install(ActionCallback cb, HWND msgWnd, MicStateCallback onMicChanged = nullptr);
+    bool Install(ActionCallback cb, HWND msgWnd, PttStateCallback onPttChanged = nullptr);
     void Uninstall();
     void UpdateConfig(const Config& cfg);
 
@@ -33,32 +33,12 @@ private:
     static void CALLBACK OnHoldTimer(HWND, UINT, UINT_PTR, DWORD);
     static void CALLBACK OnMultiPressTimer(HWND, UINT, UINT_PTR, DWORD);
     static void CALLBACK OnWinPassTimer(HWND, UINT, UINT_PTR, DWORD);
-    static void CALLBACK OnShiftPassTimer(HWND, UINT, UINT_PTR, DWORD);
-
-    // Modifier geçirme fonksiyonları (AHK PassModifiers & PassShiftOnly eşdeğerleri)
-    void PassModifiers();
-    void PassShiftOnly();
 
     static KeyHook* s_instance;
 
-    HHOOK            m_hook        = nullptr;
-    HWND             m_msgWnd      = nullptr;   // SetTimer için pencere
+    HHOOK            m_hook       = nullptr;
+    HWND             m_msgWnd     = nullptr;   // SetTimer için pencere
     ActionCallback   m_callback;
-    MicStateCallback m_onMicChanged;
-    Config           m_cfg;
-
-    // ── Tuş durumu ──────────────────────────────────────────────────
-    bool  m_isKeyDown       = false;
-    bool  m_holdTriggered   = false;
-    bool  m_pttActive       = false;
-    int   m_tapCount        = 0;
-
-    // ── 3-State Anti-Leak Durum Makinesi (AHK 1:1 portu) ────────────
-    enum class CopState   { Idle, Waiting, Copilot, Passed };
-    enum class ShiftState { Idle, Waiting, Passed };
-
-    CopState   m_copState            = CopState::Idle;
-    ShiftState m_shiftState          = ShiftState::Idle;
-    bool       m_shiftSuppressed     = false;
-    ULONGLONG  m_copilotJustReleased = 0;  // TickCount damgası (80ms trailing bastırma)
+    PttStateCallback m_onPttChanged;
+    KeyHookLogic     m_logic;
 };

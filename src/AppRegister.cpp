@@ -8,10 +8,6 @@
 #include <thread>
 #include <chrono>
 
-#pragma comment(lib, "shell32.lib")
-#pragma comment(lib, "advapi32.lib")
-#pragma comment(lib, "ole32.lib")
-
 static const wchar_t* APP_ID         = L"KeremKuyucu.CopilotButton";
 static const wchar_t* APP_NAME       = L"Copilot Button";
 static const wchar_t* APP_VERSION    = L"3.3.1";
