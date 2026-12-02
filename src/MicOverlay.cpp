@@ -2,10 +2,6 @@
 #include <dwmapi.h>
 #include <algorithm>
 
-#pragma comment(lib, "user32.lib")
-#pragma comment(lib, "gdi32.lib")
-#pragma comment(lib, "dwmapi.lib")
-
 // ─────────────────────────────────────────────
 //  SDK Sabitleri ve Makro Güvenliği
 // ─────────────────────────────────────────────

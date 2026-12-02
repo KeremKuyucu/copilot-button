@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.20)
 project(CopilotButton CXX RC)
 
+if(NOT MINGW OR NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    message(FATAL_ERROR "Copilot Button only supports the MSYS2 MinGW-w64 UCRT64 (g++) toolchain.")
+endif()
+
 # ── Standart ────────────────────────────────────────────────────────
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -14,6 +18,7 @@ set(SOURCES
     src/Tray.cpp
     src/AppRegister.cpp
     src/Audio.cpp
+    src/KeyHookLogic.cpp
     src/KeyHook.cpp
     src/Actions.cpp
     src/MicOverlay.cpp
@@ -48,35 +53,23 @@ target_link_libraries(CopilotButton PRIVATE
     msimg32
 )
 
-# ── Derleyici bayrakları ─────────────────────────────────────────────
-if(MSVC)
-    target_compile_options(CopilotButton PRIVATE
-        /W4
-        /WX-
-        /O2
-        /EHsc
-    )
-    set_target_properties(CopilotButton PROPERTIES
-        LINK_FLAGS "/MANIFEST:NO"
-    )
-else()
-    target_compile_options(CopilotButton PRIVATE
-        -Wall -Wextra -O2
-        -flto
-        -ffunction-sections
-        -fdata-sections
-        -mwindows
-    )
-    target_link_options(CopilotButton PRIVATE
-        -mwindows
-        -s
-        -flto
-        -Wl,--gc-sections
-        -static-libgcc
-        -static-libstdc++
-        -static
-    )
-endif()
+# ── Derleyici bayrakları (MSYS2 UCRT64 g++) ───────────────────────────
+target_compile_options(CopilotButton PRIVATE
+    -Wall -Wextra -Werror -O2
+    -flto
+    -ffunction-sections
+    -fdata-sections
+    -mwindows
+)
+target_link_options(CopilotButton PRIVATE
+    -mwindows
+    -s
+    -flto
+    -Wl,--gc-sections
+    -static-libgcc
+    -static-libstdc++
+    -static
+)
 
 # ── Çıktı adı ────────────────────────────────────────────────────────
 set_target_properties(CopilotButton PROPERTIES
@@ -85,3 +78,17 @@ set_target_properties(CopilotButton PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_CURRENT_SOURCE_DIR}"
     RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_CURRENT_SOURCE_DIR}"
 )
+
+# ── Birim Testleri (CTest) ────────────────────────────────────────────
+enable_testing()
+add_executable(KeyHookTests
+    tests/KeyHookTests.cpp
+    src/KeyHookLogic.cpp
+)
+target_include_directories(KeyHookTests PRIVATE include)
+target_compile_options(KeyHookTests PRIVATE -Wall -Wextra -Werror -O2)
+target_link_options(KeyHookTests PRIVATE -static-libgcc -static-libstdc++ -static)
+set_target_properties(KeyHookTests PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests"
+)
+add_test(NAME KeyHookTests COMMAND KeyHookTests)
