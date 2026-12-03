@@ -97,15 +97,27 @@ static bool ShellExecuteUnelevated(const std::wstring& path) {
     return SUCCEEDED(hr);
 }
 
+static std::wstring ExpandEnvPath(const std::wstring& path) {
+    if (path.find(L'%') == std::wstring::npos) return path;
+    DWORD len = ExpandEnvironmentStringsW(path.c_str(), nullptr, 0);
+    if (len == 0) return path;
+    std::wstring expanded(len, L'\0');
+    DWORD written = ExpandEnvironmentStringsW(path.c_str(), expanded.data(), len);
+    if (written == 0 || written > len) return path;
+    expanded.resize(written - 1);
+    return expanded;
+}
+
 static void LaunchCustomApp(const std::wstring& path) {
     if (path.empty()) {
         OsdManager::Instance().ShowTip(L"⚠️ Custom app path not set");
         return;
     }
-    std::wstring name = GetAppName(path);
+    std::wstring resolvedPath = ExpandEnvPath(path);
+    std::wstring name = GetAppName(resolvedPath);
     OsdManager::Instance().ShowTip(L"🚀 Launching " + name);
-    if (!ShellExecuteUnelevated(path)) {
-        ShellExecuteW(nullptr, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    if (!ShellExecuteUnelevated(resolvedPath)) {
+        ShellExecuteW(nullptr, L"open", resolvedPath.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     }
 }
 
