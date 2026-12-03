@@ -26,11 +26,22 @@ enum class Action : int {
 // ─────────────────────────────────────────────
 struct Config {
     // Tıklama ve basılı tutma eylemleri
-    Action       action1           = Action::MicMute;
-    Action       action2           = Action::PlayPause;
-    Action       action3           = Action::NextTrack;
-    Action       action4           = Action::None;
-    Action       holdAction        = Action::CustomApp;
+    // Kullanılabilir Action alternatifleri:
+    //   Action::None         - Eylem yok (devre dışı)
+    //   Action::MicMute      - Mikrofonu sustur / aç
+    //   Action::MasterMute   - Sistem sesini sustur / aç
+    //   Action::ToggleDeafen - Mikrofon ve sistem sesini birlikte sustur / aç
+    //   Action::PlayPause    - Medya oynat / duraklat
+    //   Action::NextTrack    - Sonraki parça
+    //   Action::PrevTrack    - Önceki parça
+    //   Action::LockScreen   - Ekranı kilitle
+    //   Action::CustomApp    - customAppPath ile belirtilen uygulamayı başlat
+    //   Action::PushToTalk   - Bas-konuş (yalnızca holdAction için; basılı tutunca mikrofonu açar)
+    Action       action1           = Action::MicMute;     // Tek tıklama
+    Action       action2           = Action::PlayPause;   // Çift tıklama
+    Action       action3           = Action::NextTrack;   // Üçlü tıklama
+    Action       action4           = Action::None;        // Dörtlü tıklama
+    Action       holdAction        = Action::CustomApp;   // Basılı tutma (holdMs)
     std::wstring customAppPath     = L"C:\\Users\\kerem\\AppData\\Local\\Programs\\antigravity\\Antigravity.exe";
 
     // Tıklama ve basılı tutma zamanlamaları (milisaniye)
