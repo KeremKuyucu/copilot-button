@@ -42,7 +42,7 @@ struct Config {
     Action       action3           = Action::NextTrack;   // Üçlü tıklama
     Action       action4           = Action::None;        // Dörtlü tıklama
     Action       holdAction        = Action::CustomApp;   // Basılı tutma (holdMs)
-    std::wstring customAppPath     = L"C:\\Users\\kerem\\AppData\\Local\\Programs\\antigravity\\Antigravity.exe";
+    std::wstring customAppPath     = L"%LOCALAPPDATA%\\Programs\\antigravity\\Antigravity.exe";
 
     // Tıklama ve basılı tutma zamanlamaları (milisaniye)
     DWORD        doubleTapMs        = 250;
