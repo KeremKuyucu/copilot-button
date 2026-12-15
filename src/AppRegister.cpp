@@ -5,8 +5,6 @@
 #include <propkey.h>
 #include <tlhelp32.h>
 #include <vector>
-#include <thread>
-#include <chrono>
 
 static const wchar_t* APP_ID         = L"KeremKuyucu.CopilotButton";
 static const wchar_t* APP_NAME       = L"Copilot Button";
@@ -455,7 +453,21 @@ bool CheckAndPerformSelfRelocate() {
     return false;
 }
 
-void CleanupOldSourceIfRequested() {
+static constexpr UINT_PTR TIMER_ID_CLEANUP_OLD_SOURCE = 100;
+static std::wstring       g_pendingDeleteSource;
+static int                g_pendingDeleteAttempts = 0;
+
+static void CALLBACK CleanupOldSourceTimerProc(HWND hwnd, UINT, UINT_PTR idEvent, DWORD) {
+    if (g_pendingDeleteSource.empty() ||
+        DeleteFileW(g_pendingDeleteSource.c_str()) ||
+        ++g_pendingDeleteAttempts >= 20) {
+        KillTimer(hwnd, idEvent);
+        g_pendingDeleteSource.clear();
+        g_pendingDeleteAttempts = 0;
+    }
+}
+
+void CleanupOldSourceIfRequested(HWND hWnd) {
     const wchar_t* cmdLine = GetCommandLineW();
     const wchar_t* tag = L"--delete-source ";
     const wchar_t* pos = wcsstr(cmdLine, tag);
@@ -476,10 +488,13 @@ void CleanupOldSourceIfRequested() {
 
     if (sourcePath.empty()) return;
 
-    std::thread([sourcePath]() {
-        for (int i = 0; i < 20; ++i) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(500));
-            if (DeleteFileW(sourcePath.c_str())) break;
-        }
-    }).detach();
+    if (DeleteFileW(sourcePath.c_str())) {
+        return;
+    }
+
+    if (hWnd && IsWindow(hWnd)) {
+        g_pendingDeleteSource = std::move(sourcePath);
+        g_pendingDeleteAttempts = 0;
+        SetTimer(hWnd, TIMER_ID_CLEANUP_OLD_SOURCE, 500, CleanupOldSourceTimerProc);
+    }
 }

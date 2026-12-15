@@ -61,7 +61,7 @@ flowchart LR
 2. **Uninstall short-circuit**: If invoked with `--uninstall` or `/uninstall`, runs `UninstallApp(silent)` (supports `--silent`, `/silent`, `/quiet`, `/qn`, `/S`) and exits.
 2. **Portable vs Installed mode**: `IsPortableMode()` checks `--portable`, `/portable`, or a sibling `portable.flag` file.
    - In non-portable mode, `CheckAndPerformSelfRelocate()` copies the executable to `%LOCALAPPDATA%\CopilotButton\CopilotButton.exe`, terminates any older running instance, relaunches with `--delete-source "<oldPath>"`, and exits the original process.
-   - The relocated instance calls `CleanupOldSourceIfRequested()`, which spawns a detached thread retrying `DeleteFileW` up to 20 times (500 ms interval) to remove the old binary once it exits.
+   - The relocated instance calls `CleanupOldSourceIfRequested(hWnd)`, which attempts `DeleteFileW` immediately and, if the old binary is still locked, retries via a 500 ms Win32 timer on the host window up to 20 times.
 3. **Single instance**: `EnsureSingleInstance()` terminates any existing `CopilotButton.exe` process via `CreateToolhelp32Snapshot` + `TerminateProcess`, waits 50 ms, and acquires `Global\CopilotButton_SingleInstance_Mutex`.
 4. **Elevation & UIPI**: Because [resources/app.manifest](../resources/app.manifest) specifies `level="requireAdministrator"` (required so `WH_KEYBOARD_LL` sees input when elevated apps/games have focus), Windows UIPI blocks messages from Medium-IL `explorer.exe` by default. `main.cpp` explicitly allows `WM_CLOSE`, `WM_USER_TRAY_ICON`, `WM_COMMAND`, and `TaskbarCreated` via both `ChangeWindowMessageFilter` and `ChangeWindowMessageFilterEx`.
 5. **Autostart via Task Scheduler**: Windows Explorer silently skips `HKCU\...\Run` entries whose binaries require elevation. `SetAutoStartRegistry()` therefore deletes any stale `HKCU\...\Run\CopilotButton` value and manages a logon task via `schtasks.exe /create /tn "CopilotButton" ... /sc onlogon /rl highest /f`.
@@ -72,9 +72,8 @@ All Win32 window state, GDI rendering, and `KeyHook` state machine variables are
 
 | Thread | Apartment / Loop | Responsibilities & Synchronization |
 | --- | --- | --- |
-| **Main UI Thread** | COM STA (`COINIT_APARTMENTTHREADED \| COINIT_DISABLE_OLE1DDE`), `GetMessageW` pump | Runs `HostWndProc`, `KeyHook::LowLevelProc` and its 3 Win32 timers, `TrayManager`, and `MicOverlay`. |
+| **Main UI Thread** | COM STA (`COINIT_APARTMENTTHREADED \| COINIT_DISABLE_OLE1DDE`), `GetMessageW` pump | Runs `HostWndProc`, `KeyHook::LowLevelProc` and its 3 Win32 timers, `TrayManager`, `MicOverlay`, and the transient `CleanupOldSourceIfRequested` Win32 timer (when relocating). |
 | **Core Audio Callback Threads** | OS-managed RPC / MMDevApi threads | `MicEndpointCallback::OnNotify` posts `WM_USER_MIC_STATE_CHANGED`; `MicDeviceNotificationClient::OnDefaultDeviceChanged` / `OnDeviceStateChanged` posts `WM_USER_AUDIO_DEVICE_CHANGED` (which re-attaches `IAudioEndpointVolume` on the main thread via `RefreshMicNotification()`). |
-| **Source Cleanup Thread** | Detached `std::thread` | Transient thread in `AppRegister.cpp` deleting the pre-relocation `.exe`. |
 
 ### Internal `HostWndProc` Message Map (`src/main.cpp`)
 

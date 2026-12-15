@@ -30,5 +30,5 @@ bool UninstallApp(bool silent = false);
 // Farklı bir konumdan açıldıysa kendini hedef klasöre kopyalar, yeni exe'yi başlatır ve true döner.
 bool CheckAndPerformSelfRelocate();
 
-// Eski kaynak dosyanın arka planda silinmesi
-void CleanupOldSourceIfRequested();
+// Eski kaynak dosyanın ana pencere zamanlayıcısı üzerinden silinmesi
+void CleanupOldSourceIfRequested(HWND hWnd);

@@ -144,7 +144,6 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int) {
         if (CheckAndPerformSelfRelocate()) {
             return 0;
         }
-        CleanupOldSourceIfRequested();
     }
 
     if (!EnsureSingleInstance()) return 0;
@@ -193,6 +192,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int) {
 
     // ── Sabit yapılandırma (include/Config.hpp) ───────────────────────
     if (!g_isPortable) {
+        CleanupOldSourceIfRequested(hWnd);
         SetAutoStartRegistry(g_cfg.autoStart);
     }
 
