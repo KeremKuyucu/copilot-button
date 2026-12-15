@@ -8,7 +8,7 @@ A small Windows utility I built for myself to remap my laptop's Copilot key (`LW
 
 - Intercepts the Copilot key via a low-level keyboard hook (`WH_KEYBOARD_LL`) without breaking normal `Win+*` or `Shift+*` shortcuts.
 - Maps 1–4 taps and press-and-hold to actions (`MicMute`, `PushToTalk`, `PlayPause`, `NextTrack`, `PrevTrack`, `MasterMute`, `ToggleDeafen`, `LockScreen`, `CustomApp`, `None`).
-- Shows a simple OSD for actions/media track changes and a microphone status overlay.
+- Shows a persistent microphone mute status overlay when muted.
 - All settings are compiled directly from `include/Config.hpp` (no external config file).
 
 ## Usage
@@ -21,11 +21,11 @@ Run `CopilotButton.exe`. By default, it moves itself to `%LOCALAPPDATA%\CopilotB
 
 ## Configuration
 
-There is no external `config.ini`. Edit the values in `include/Config.hpp` (actions, `customAppPath`, timings, sound, and OSD options) and rebuild.
+There is no external `config.ini`. Edit the values in `include/Config.hpp` (actions, `customAppPath`, timings, autostart, and sound options) and rebuild.
 
 ## Building
 
-Requires Windows 10/11 (64-bit) and MSYS2 MinGW-w64 UCRT64 (`g++` 11+, C++20, `windres`, `cppwinrt`, CMake 3.20+, Ninja).
+Requires Windows 10/11 (64-bit) and MSYS2 MinGW-w64 UCRT64 (`g++` 11+, C++20, `windres`, CMake 3.20+, Ninja).
 
 **MinGW (Direct):**
 ```cmd

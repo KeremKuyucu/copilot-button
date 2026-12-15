@@ -6,20 +6,18 @@ This document describes the internal architecture, threading and Win32 message-l
 
 ## 1. High-Level Component Architecture
 
-Copilot Button is a single-binary, elevated (`requireAdministrator`) Windows desktop utility (`SUBSYSTEM:WINDOWS`, no console window) built with C++20, Win32, COM (Core Audio & UI Automation), GDI / GDI+, and C++/WinRT (GSMTC). Configuration is compile-time fixed in [include/Config.hpp](../include/Config.hpp).
+Copilot Button is a single-binary, elevated (`requireAdministrator`) Windows desktop utility (`SUBSYSTEM:WINDOWS`, no console window) built with C++20, Win32, COM (Core Audio), and GDI/DWM. Configuration is compile-time fixed in [include/Config.hpp](../include/Config.hpp).
 
 ### Module Map
 
 | Module | Files | Responsibility |
 | --- | --- | --- |
 | **Entry & Lifecycle Host** | [src/main.cpp](../src/main.cpp) | CLI dispatch (`--version`, `--uninstall`, `--portable`, `--delete-source`), self-relocation, single-instance enforcement, COM STA initialization, hidden host window (`CopilotButtonHost` / `HostWndProc`), UIPI message filter exceptions, and main `GetMessageW` pump. |
-| **Static Configuration** | [include/Config.hpp](../include/Config.hpp) | `Action` enum and `Config` struct defining tap/hold actions, timing thresholds (`doubleTapMs = 250`, `holdMs = 250`), autostart, audio FX, and OSD layout/colors. |
+| **Static Configuration** | [include/Config.hpp](../include/Config.hpp) | `Action` enum and `Config` struct defining tap/hold actions, timing thresholds (`doubleTapMs = 250`, `holdMs = 250`), autostart, and audio FX. |
 | **KeyHook State Machine** | [include/KeyHookLogic.hpp](../include/KeyHookLogic.hpp), [src/KeyHookLogic.cpp](../src/KeyHookLogic.cpp) | Pure, Win32-free Scenario A Copilot key state machine (`CopState`, zero-delay `LShift`, `VK_PACKET` guard, atomic early-flush, stuck-modifier recovery, multi-tap counting, hold/PTT state). |
 | **Keyboard Hook Adapter** | [include/KeyHook.hpp](../include/KeyHook.hpp), [src/KeyHook.cpp](../src/KeyHook.cpp) | Global `WH_KEYBOARD_LL` adapter translating hook/timer events to `KeyHookLogic`, injecting `MAGIC_INJECTED_TAG` `SendInput` batches (`BuildKeyboardInput` / `SendSyntheticKeys`), and notifying `PttStateCallback`. |
-| **Action Dispatcher** | [include/Actions.hpp](../include/Actions.hpp), [src/Actions.cpp](../src/Actions.cpp) | Maps resolved `Action` values to Core Audio mute/deafen calls, media transport commands, `LockWorkStation()`, or `ShellExecuteW` app launches, applies PTT state (`HandlePttStateChanged`), and triggers instant Tip OSD notifications. |
-| **Audio Subsystem** | [include/Audio.hpp](../include/Audio.hpp), [src/Audio.cpp](../src/Audio.cpp) | Core Audio COM (`IMMDeviceEnumerator`, `IAudioEndpointVolume`) for capture/render mute state, `PlaySoundW` feedback FX, event-driven `IAudioEndpointVolumeCallback` / `IMMNotificationClient` listeners, and `SendMediaKey()` (GSMTC first, `SendInput` fallback). |
-| **Media Tracker** | [include/MediaTracker.hpp](../include/MediaTracker.hpp), [src/MediaTracker.cpp](../src/MediaTracker.cpp) | C++/WinRT `GlobalSystemMediaTransportControlsSessionManager` (GSMTC) listener running on dedicated MTA worker and thumbnail threads; provides zero-keystroke `TrySendMediaCommand()` and live track/artwork state. |
-| **OSD & Taskbar Media Card** | [include/Osd.hpp](../include/Osd.hpp), [src/Osd.cpp](../src/Osd.cpp) | `OsdManager` singleton managing two layered topmost popups: transient action tips (`CopilotTipOsdClass`) and an interactive taskbar-docked media card (`CopilotMediaOsdClass`), backed by `SetWinEventHook`, `SHAppBarMessage`, and a background UI Automation (`IUIAutomation`) taskbar free-space probe thread. |
+| **Action Dispatcher** | [include/Actions.hpp](../include/Actions.hpp), [src/Actions.cpp](../src/Actions.cpp) | Maps resolved `Action` values to Core Audio mute/deafen calls, `SendInput` media keys, `LockWorkStation()`, or `ShellExecuteW` app launches, and applies PTT state (`HandlePttStateChanged`). |
+| **Audio Subsystem** | [include/Audio.hpp](../include/Audio.hpp), [src/Audio.cpp](../src/Audio.cpp) | Core Audio COM (`IMMDeviceEnumerator`, `IAudioEndpointVolume`) for capture/render mute state, `PlaySoundW` feedback FX, event-driven `IAudioEndpointVolumeCallback` / `IMMNotificationClient` listeners, and `SendMediaKey()` (`SendInput`). |
 | **Persistent Mic Badge** | [include/MicOverlay.hpp](../include/MicOverlay.hpp), [src/MicOverlay.cpp](../src/MicOverlay.cpp) | Click-through (`WS_EX_TRANSPARENT`), DPI-aware topmost pill (`CopilotMicOverlayClass`) displaying `MICROPHONE MUTED` whenever the default capture endpoint is muted. |
 | **System Tray** | [include/Tray.hpp](../include/Tray.hpp), [src/Tray.cpp](../src/Tray.cpp) | `Shell_NotifyIconW` (`NOTIFYICON_VERSION_4`) tray icon with `TaskbarCreated` recovery and right-click Exit context menu. |
 | **Registration & Install** | [include/AppRegister.hpp](../include/AppRegister.hpp), [src/AppRegister.cpp](../src/AppRegister.cpp) | Self-relocation to `%LOCALAPPDATA%\CopilotButton\CopilotButton.exe`, AUMID + Start Menu `.lnk` + `App Paths` + `Apps & Features` Uninstall registry entries, Task Scheduler (`/rl highest`) autostart, and full uninstall cleanup. |
@@ -34,16 +32,13 @@ flowchart LR
         Host["HostWndProc\n(CopilotButtonHost)"]
         Hook["KeyHook + KeyHookLogic\nWH_KEYBOARD_LL + 3 Win32 Timers"]
         Act["Actions::DispatchAction\nHandlePttStateChanged"]
-        OSD["OsdManager\nTipWndProc + MediaWndProc\nWinEventHooks + AppBar"]
         MicUI["MicOverlay\n(CopilotMicOverlayClass)"]
         Tray["TrayManager\n(Shell_NotifyIconW)"]
 
         Hook -->|"ActionCallback"| Act
         Hook -->|"PttStateCallback"| Act
         Hook -->|"PttStateCallback (not silent)"| Host
-        Act -->|"ShowTip / Audio / Media"| OSD
         Host -->|"WM_USER_MIC_STATE_CHANGED"| MicUI
-        Host -->|"WM_USER_TRACK_CHANGED\nWM_USER_APPBAR_NOTIFY\nWM_USER_TASKBAR_LAYOUT_CHANGED"| OSD
         Host -->|"WM_USER_TRAY_ICON\nTaskbarCreated"| Tray
     end
 
@@ -52,21 +47,8 @@ flowchart LR
         Dev["MicDeviceNotificationClient\n(IMMNotificationClient)"]
     end
 
-    subgraph WinRT["MediaTracker MTA Threads"]
-        MWorker["m_workerThread + WinRT Threadpool\n(GSMTC Sessions & Events)"]
-        MThumb["m_thumbThread\n(Thumbnail Stream I/O)"]
-        MWorker -->|"thumbCv notify"| MThumb
-    end
-
-    subgraph UIA["OsdManager Probe Thread (COM MTA)"]
-        TBProbe["m_probeThread\n(IUIAutomation Shell_TrayWnd)"]
-    end
-
     EPV -->|"PostMessage\nWM_USER_MIC_STATE_CHANGED"| Host
     Dev -->|"PostMessage\nWM_USER_AUDIO_DEVICE_CHANGED"| Host
-    MWorker -->|"PostMessage\nWM_USER_TRACK_CHANGED"| Host
-    MThumb -->|"PostMessage\nWM_USER_TRACK_CHANGED"| Host
-    TBProbe -->|"PostMessage\nWM_USER_TASKBAR_LAYOUT_CHANGED"| Host
 ```
 
 ---
@@ -86,15 +68,12 @@ flowchart LR
 
 ### Threads & Concurrency Boundaries
 
-All Win32 window state, GDI/GDI+ rendering, and `KeyHook` state machine variables are strictly single-threaded on the **Main UI STA Thread**. Background threads never mutate UI objects directly; they communicate via mutex-guarded snapshots and `PostMessageW` to `HostWndProc`.
+All Win32 window state, GDI rendering, and `KeyHook` state machine variables are strictly single-threaded on the **Main UI STA Thread**. Background threads never mutate UI objects directly; they communicate via `PostMessageW` to `HostWndProc`.
 
 | Thread | Apartment / Loop | Responsibilities & Synchronization |
 | --- | --- | --- |
-| **Main UI Thread** | COM STA (`COINIT_APARTMENTTHREADED \| COINIT_DISABLE_OLE1DDE`), `GetMessageW` pump | Runs `HostWndProc`, `KeyHook::LowLevelProc` and its 3 Win32 timers, `TrayManager`, `MicOverlay`, `OsdManager` (`TipWndProc`, `MediaWndProc`, `WINEVENT_OUTOFCONTEXT` hooks, `ABM_NEW` AppBar notifications), and GDI+ thumbnail decoding (`DecodeThumbnail`). |
+| **Main UI Thread** | COM STA (`COINIT_APARTMENTTHREADED \| COINIT_DISABLE_OLE1DDE`), `GetMessageW` pump | Runs `HostWndProc`, `KeyHook::LowLevelProc` and its 3 Win32 timers, `TrayManager`, and `MicOverlay`. |
 | **Core Audio Callback Threads** | OS-managed RPC / MMDevApi threads | `MicEndpointCallback::OnNotify` posts `WM_USER_MIC_STATE_CHANGED`; `MicDeviceNotificationClient::OnDefaultDeviceChanged` / `OnDeviceStateChanged` posts `WM_USER_AUDIO_DEVICE_CHANGED` (which re-attaches `IAudioEndpointVolume` on the main thread via `RefreshMicNotification()`). |
-| **GSMTC Worker (`MediaTracker::m_workerThread`) & WinRT Threadpool** | WinRT MTA (`winrt::init_apartment(multi_threaded)`) | Performs `GlobalSystemMediaTransportControlsSessionManager::RequestAsync().get()` off the UI thread so startup never stalls. Session selection prioritizes: (1) Windows' current session if `Playing`, (2) any `Playing` session, (3) a non-closed/non-stopped `Spotify` session, (4) `sessions.GetAt(0)`. Guards COM/WinRT objects with `sessionMutex`, `currentTrack` with `trackMutex`, and callback lifetime with `weak_ptr<Impl>` + `running` atomic. Posts `WM_USER_TRACK_CHANGED`. |
-| **Thumbnail I/O (`MediaTracker::m_thumbThread`)** | WinRT MTA | Dedicated consumer waiting on `thumbCv`. Coalesces rapid track skips into a single `pendingThumb` slot (latest-wins with `thumbGen`), reads `IRandomAccessStreamReference` (guarded at `< 10 MB`), verifies `currentTrack.title` still matches under `trackMutex`, and posts `WM_USER_TRACK_CHANGED`. |
-| **Taskbar UIA Probe (`OsdManager::m_probeThread`)** | COM MTA (`COINIT_MULTITHREADED`) | Uses `CUIAutomation` (`IUIAutomation`) with a cached `FindAllBuildCache(TreeScope_Descendants)` query for `Button`/`Edit` elements under `Shell_TrayWnd` to measure free horizontal slots (`TaskbarFreeBounds`) around Start, Widgets, app icons, and System Tray. Requests from `WinEventHook` / `WM_SETTINGCHANGE` are debounced (`RefreshTaskbarLayout`, capped at 250 ms from first request) followed by a 260 ms settle pass, plus a 1500 ms heartbeat while persistent media OSD is visible and not fullscreen. Updates `m_tbBounds` under `m_tbBoundsMutex` and posts `WM_USER_TASKBAR_LAYOUT_CHANGED`. |
 | **Source Cleanup Thread** | Detached `std::thread` | Transient thread in `AppRegister.cpp` deleting the pre-relocation `.exe`. |
 
 ### Internal `HostWndProc` Message Map (`src/main.cpp`)
@@ -103,11 +82,8 @@ All Win32 window state, GDI/GDI+ rendering, and `KeyHook` state machine variable
 | --- | --- | --- | --- |
 | `WM_USER_TRAY_ICON` | `WM_USER + 100` | Windows Shell (`NOTIFYICON_VERSION_4`) | Opens tray context menu on right-click / `WM_CONTEXTMENU`. |
 | `WM_USER_MIC_STATE_CHANGED` | `WM_USER + 101` | Core Audio callback, `KeyHook` PTT, `ActionCallback` | Updates `MicOverlay::SetMuted(wParam != 0)`. |
-| `WM_USER_TRACK_CHANGED` | `WM_USER + 102` | `MediaTracker` worker & thumbnail threads, `WM_SETTINGCHANGE` | Pulls `GetCurrentTrack()` and calls `OsdManager::ShowMediaTrack` / `HideMediaTrack`. |
-| `WM_USER_APPBAR_NOTIFY` | `WM_USER + 104` | Shell AppBar (`ABM_NEW` / `ABN_FULLSCREENAPP`) | Runs `OsdManager::CheckFullscreenAndTaskbarState()`. |
 | `WM_USER_AUDIO_DEVICE_CHANGED` | `WM_USER + 105` | `MicDeviceNotificationClient` | Calls `RefreshMicNotification()` to re-bind default capture endpoint and refreshes `MicOverlay`. |
-| `WM_USER_TASKBAR_LAYOUT_CHANGED` | `WM_USER + 106` | `OsdManager::TaskbarProbeLoop` | Re-evaluates media card slot/tier (`Full`, `CompactControls`, `MiniPlay`, or hidden). |
-| `g_uTaskbarRestart` | `RegisterWindowMessageW(L"TaskbarCreated")` | `explorer.exe` restart | Reinstalls tray icon (`TrayManager::Reinstall`) and re-hooks taskbar `WinEventHook`. |
+| `g_uTaskbarRestart` | `RegisterWindowMessageW(L"TaskbarCreated")` | `explorer.exe` restart | Reinstalls tray icon (`TrayManager::Reinstall`). |
 
 ---
 
@@ -190,7 +166,6 @@ The key hook edge cases discovered during audit are now fixed in `KeyHookLogic` 
 - **Stuck Modifier Recovery (`EmitCopilotModifierRecovery`)**: If `F23 DOWN` arrives after `WinPass` expired (`CopState::Passed`) or while `LShift` was already passed (`m_lshiftPassedDown` / reverse chord), `HandleCopilotKey` atomically injects `[VK_MENU_MASK (0xE8) DOWN, VK_MENU_MASK UP, (LShift UP), (LWin UP)]` in LIFO order before entering `Copilot`, suppressing both the Start Menu and Sticky Keys.
 - **Atomic Early Flush (`FlushWaitingWithKey`)**: Pressing another key while `CopState::Waiting` swallows the triggering key and emits `[LWin DOWN, (LShift DOWN), triggeringKey]` in a single `MAGIC_INJECTED_TAG`-tagged `SendInput` batch (handling `VK_PACKET` `KEYEVENTF_UNICODE`, scancode-only events, and `LLKHF_EXTENDED` excluding `VK_RSHIFT`), eliminating reordering races.
 - **Idle Orphan `UP` Passthrough**: Releasing `LWin` or `LShift` while `Idle` falls through to `CallNextHookEx` rather than being swallowed.
-- **Media OSD `WM_LBUTTONDOWN` optimistic toggle** ([src/Osd.cpp](../src/Osd.cpp)): Clicking Play/Pause on the taskbar media card flips `m_isMediaPlaying` optimistically before GSMTC's `PlaybackInfoChanged` confirms the state change; if the player ignores the command, the icon stays out of sync until the next GSMTC event.
 
 ---
 

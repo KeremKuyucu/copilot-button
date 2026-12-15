@@ -13,8 +13,6 @@
 #include "Audio.hpp"
 #include "Actions.hpp"
 #include "MicOverlay.hpp"
-#include "MediaTracker.hpp"
-#include "Osd.hpp"
 #include "Tray.hpp"
 #include "AppRegister.hpp"
 
@@ -22,17 +20,13 @@
 //  Özel mesajlar (Thread-safe dahili bildirimler)
 // ─────────────────────────────────────────────
 static constexpr UINT WM_USER_MIC_STATE_CHANGED    = WM_USER + 101;
-static constexpr UINT WM_USER_TRACK_CHANGED        = WM_USER + 102;
-static constexpr UINT WM_USER_APPBAR_NOTIFY        = WM_USER + 104;
 static constexpr UINT WM_USER_AUDIO_DEVICE_CHANGED = WM_USER + 105;
-static constexpr UINT WM_USER_TASKBAR_LAYOUT_CHANGED = WM_USER + 106;
 
 static const wchar_t* APP_WND_CLASS   = L"CopilotButtonHost";
 static const wchar_t* APP_MUTEX_NAME  = L"Global\\CopilotButton_SingleInstance_Mutex";
 
 static Config          g_cfg;
 static MicOverlay*     g_pMicOverlay     = nullptr;
-static MediaTracker*   g_pMediaTracker   = nullptr;
 static KeyHook*        g_pHook           = nullptr;
 static TrayManager*    g_pTray           = nullptr;
 static UINT            g_uTaskbarRestart = 0;
@@ -44,15 +38,10 @@ static LRESULT CALLBACK HostWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
         if (g_pTray) {
             g_pTray->Reinstall();
         }
-        OsdManager::Instance().OnTaskbarRecreated();
         return 0;
     }
 
     switch (msg) {
-        case WM_USER_APPBAR_NOTIFY:
-            OsdManager::Instance().CheckFullscreenAndTaskbarState();
-            return 0;
-
         case WM_USER_TRAY_ICON:
             if (g_pTray) {
                 g_pTray->HandleMessage(wParam, lParam);
@@ -72,37 +61,11 @@ static LRESULT CALLBACK HostWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
             }
             return 0;
 
-        case WM_USER_TASKBAR_LAYOUT_CHANGED:
-            OsdManager::Instance().OnTaskbarLayoutUpdated();
-            return 0;
-
-        case WM_USER_TRACK_CHANGED:
-            if (g_pMediaTracker) {
-                if (g_cfg.mediaTrackOsd) {
-                    TrackInfo track = g_pMediaTracker->GetCurrentTrack();
-                    if (!track.title.empty()) {
-                        if (g_cfg.mediaOsdPersistent || track.isPlaying) {
-                            OsdManager::Instance().ShowMediaTrack(track.title, track.artist, track.isPlaying, 0, track.thumbnailData);
-                        } else {
-                            OsdManager::Instance().HideMediaTrack();
-                        }
-                    } else {
-                        OsdManager::Instance().HideMediaTrack();
-                    }
-                } else {
-                    OsdManager::Instance().HideMediaTrack();
-                }
-            }
-            return 0;
-
         case WM_SETTINGCHANGE:
         case WM_DISPLAYCHANGE:
-            PostMessageW(hwnd, WM_USER_TRACK_CHANGED, 0, 0);
             if (g_pMicOverlay) {
                 g_pMicOverlay->RefreshPosition();
             }
-            OsdManager::Instance().RefreshTaskbarLayout(50);
-            OsdManager::Instance().CheckFullscreenAndTaskbarState();
             return 0;
 
         case WM_CLOSE:
@@ -233,10 +196,6 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int) {
         SetAutoStartRegistry(g_cfg.autoStart);
     }
 
-    // ── OSD Yöneticisi başlat ────────────────────────────────────────
-    OsdManager::Instance().Init(hWnd);
-    OsdManager::Instance().UpdateConfig(g_cfg);
-
     // ── Kalıcı Mikrofon Rozeti ────────────────────────────────────────
     MicOverlay micOverlay;
     g_pMicOverlay = &micOverlay;
@@ -270,18 +229,6 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int) {
         }
     );
 
-    // ── Evrensel Medya Takibi ─────────────────────────────────────────
-    MediaTracker mediaTracker;
-    g_pMediaTracker = &mediaTracker;
-    mediaTracker.Start([hWnd](const TrackInfo&) {
-        if (hWnd && IsWindow(hWnd)) {
-            PostMessageW(hWnd, WM_USER_TRACK_CHANGED, 0, 0);
-        }
-    });
-
-    // Başlangıçta halihazırda çalan bir medya varsa hemen algıla
-    PostMessageW(hWnd, WM_USER_TRACK_CHANGED, 0, 0);
-
     // ── Keyboard hook ─────────────────────────────────────────────────
     KeyHook hook;
     g_pHook = &hook;
@@ -304,14 +251,11 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int) {
     );
 
     if (!installed) {
-        mediaTracker.Stop();
-        g_pMediaTracker = nullptr;
         UnregisterMicNotification();
         micOverlay.Destroy();
         g_pMicOverlay = nullptr;
         tray.Uninstall();
         g_pTray = nullptr;
-        OsdManager::Instance().Destroy();
         CoUninitialize();
         if (g_hAppMutex) CloseHandle(g_hAppMutex);
         return 2;
@@ -326,14 +270,11 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int) {
 
     hook.Uninstall();
     g_pHook = nullptr;
-    mediaTracker.Stop();
-    g_pMediaTracker = nullptr;
     UnregisterMicNotification();
     micOverlay.Destroy();
     g_pMicOverlay = nullptr;
     tray.Uninstall();
     g_pTray = nullptr;
-    OsdManager::Instance().Destroy();
 
     CoUninitialize();
     if (g_hAppMutex) CloseHandle(g_hAppMutex);

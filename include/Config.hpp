@@ -51,14 +51,4 @@ struct Config {
     // Sistem ve ses davranışları
     bool         autoStart          = true;   // Taşınabilir mod dışında Windows başlangıcında otomatik çalışır
     bool         soundFxEnabled     = true;   // Mikrofon susturma/açma ses efektleri
-
-    // Medya ve bildirim OSD ayarları
-    bool         mediaTrackOsd      = true;   // Medya parça değişiminde OSD göster
-    bool         mediaOsdPersistent = true;   // Sürekli medya OSD kartı (tam ekranda gizlenir)
-    std::wstring mediaOsdPosition   = L"BottomLeft";       // BottomLeft, BottomRight, TopLeft, TopRight, Center
-    std::wstring osdPosition        = L"TopLeft";          // TopLeft, TopRight, BottomLeft, BottomRight, Center
-    COLORREF     osdColor           = RGB(0, 229, 255);    // #00E5FF
-    int          osdFontSize        = 10;
-    DWORD        osdDurationMs      = 1500;
-    bool         osdFadeEnabled     = true;
 };

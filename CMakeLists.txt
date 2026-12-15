@@ -22,8 +22,6 @@ set(SOURCES
     src/KeyHook.cpp
     src/Actions.cpp
     src/MicOverlay.cpp
-    src/MediaTracker.cpp
-    src/Osd.cpp
     resources/app.rc
 )
 
@@ -47,10 +45,6 @@ target_link_libraries(CopilotButton PRIVATE
     advapi32
     gdi32
     dwmapi
-    windowsapp
-    gdiplus
-    shlwapi
-    msimg32
 )
 
 # ── Derleyici bayrakları (MSYS2 UCRT64 g++) ───────────────────────────

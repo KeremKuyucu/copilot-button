@@ -16,9 +16,9 @@ g++ -std=c++20 -DUNICODE -D_UNICODE -DWIN32_LEAN_AND_MEAN -Wall -Wextra -Werror 
     src/main.cpp src/Tray.cpp src/AppRegister.cpp ^
     src/Audio.cpp ^
     src/KeyHookLogic.cpp src/KeyHook.cpp src/Actions.cpp src/MicOverlay.cpp ^
-    src/MediaTracker.cpp src/Osd.cpp resources/app.res ^
+    resources/app.res ^
     -o CopilotButton.exe ^
-    -luser32 -lshell32 -lole32 -loleaut32 -luuid -lwinmm -ladvapi32 -lgdi32 -ldwmapi -lwindowsapp -lgdiplus -lshlwapi -lmsimg32 ^
+    -luser32 -lshell32 -lole32 -loleaut32 -luuid -lwinmm -ladvapi32 -lgdi32 -ldwmapi ^
     -static-libgcc -static-libstdc++ -static
 if errorlevel 1 goto error
 

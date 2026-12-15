@@ -15,14 +15,8 @@ Run the automated CTest unit-test suite (`ctest --test-dir build --output-on-fai
 - Toggle mic mute externally (Windows Settings or headset button) and switch the default capture device.
 - Confirm the `MICROPHONE MUTED` badge tracks mute state accurately and scales cleanly across DPI changes.
 
-## MediaTracker & Media OSD
-- Verify Play/Pause, Next, and Previous via both hotkey actions and clickable media card buttons:
-  - With an active SMTC player (e.g., Spotify or Chrome) to verify direct SMTC control.
-  - With no active SMTC session to verify the `SendInput` fallback.
-- Confirm album art updates cleanly and the card hides when playback stops or the player closes.
-- Confirm the card hides over fullscreen apps.
-- Confirm dynamic width/tier shrinking (`Full` -> `CompactControls` -> `MiniPlay` -> hidden) when taskbar items change.
-- Confirm recovery after restarting `explorer.exe`.
+## Media Controls
+- Verify Play/Pause, Next, and Previous via Copilot hotkey actions (`SendInput` media keys).
 
 ## Tray & Shutdown
 - Right-click the tray icon and select `Exit`.
