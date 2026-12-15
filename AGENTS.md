@@ -67,7 +67,7 @@ Build output is always written to the repository root as `CopilotButton.exe`.
 
 - **Structure & APIs:** Use PascalCase `.hpp`/`.cpp` pairs in `include/` and `src/` (except `src/main.cpp`), `#pragma once` with `WIN32_LEAN_AND_MEAN`, and wide Win32 APIs (`*W`, `std::wstring`, `L"..."`).
 - **Comments & Strings:** Existing source comments and `scripts/*.bat` output are mostly Turkish with English technical terms; README, tray menu, and release notes are English (uninstall dialogs are Turkish). Match surrounding file style.
-- **Commits:** Use concise English Conventional Commits (e.g., `fix(media): ...`, `feat(osd): ...`, `chore: bump version to X.Y.Z`).
+- **Commits:** Use concise English Conventional Commits (e.g., `fix(hook): ...`, `refactor(audio): ...`, `chore: bump version to X.Y.Z`).
 
 ## Verification
 
