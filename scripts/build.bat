@@ -25,7 +25,7 @@ if errorlevel 1 goto error
 echo.
 echo ============================================
 echo  BASARILI!
-echo  - CopilotButton.exe (Tek Parca Hafif Uygulama)
+echo  - CopilotButton.exe
 echo ============================================
 goto end
 
