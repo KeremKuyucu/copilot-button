@@ -6,22 +6,22 @@ This document describes the internal architecture, threading and Win32 message-l
 
 ## 1. High-Level Component Architecture
 
-Copilot Button is a single-binary, elevated (`requireAdministrator`) Windows desktop utility (`SUBSYSTEM:WINDOWS`, no console window) built with C++20, Win32, COM (Core Audio), and GDI/DWM. Configuration is compile-time fixed in [include/Config.hpp](../include/Config.hpp).
+Copilot Button is a single-binary Windows desktop utility running with normal user rights (`asInvoker`) (`SUBSYSTEM:WINDOWS`, no console window) built with C++20, Win32, COM (Core Audio), and GDI/DWM. Configuration is compile-time fixed in [include/Config.hpp](../include/Config.hpp).
 
 ### Module Map
 
 | Module | Files | Responsibility |
 | --- | --- | --- |
-| **Entry & Lifecycle Host** | [src/main.cpp](../src/main.cpp) | CLI dispatch (`--version`, `--uninstall`, `--portable`, `--delete-source`), self-relocation, single-instance enforcement, COM STA initialization, hidden host window (`CopilotButtonHost` / `HostWndProc`), UIPI message filter exceptions, and main `GetMessageW` pump. |
-| **Static Configuration** | [include/Config.hpp](../include/Config.hpp) | `Action` enum and `Config` struct defining tap/hold actions, timing thresholds (`doubleTapMs = 250`, `holdMs = 250`), autostart, and audio FX. |
+| **Entry & Lifecycle Host** | [src/main.cpp](../src/main.cpp) | `--version` handling, single-instance check, COM STA initialization, hidden host window (`CopilotButtonHost` / `HostWndProc`), and main `GetMessageW` pump. |
+| **Static Configuration** | [include/Config.hpp](../include/Config.hpp) | `Action` enum and `Config` struct defining tap/hold actions, timing thresholds (`doubleTapMs = 250`, `holdMs = 250`), and audio FX. |
 | **KeyHook State Machine** | [include/KeyHookLogic.hpp](../include/KeyHookLogic.hpp), [src/KeyHookLogic.cpp](../src/KeyHookLogic.cpp) | Pure, Win32-free Scenario A Copilot key state machine (`CopState`, zero-delay `LShift`, `VK_PACKET` guard, atomic early-flush, stuck-modifier recovery, multi-tap counting, hold/PTT state). |
 | **Keyboard Hook Adapter** | [include/KeyHook.hpp](../include/KeyHook.hpp), [src/KeyHook.cpp](../src/KeyHook.cpp) | Global `WH_KEYBOARD_LL` adapter translating hook/timer events to `KeyHookLogic`, injecting `MAGIC_INJECTED_TAG` `SendInput` batches (`BuildKeyboardInput` / `SendSyntheticKeys`), and notifying `PttStateCallback`. |
-| **Action Dispatcher** | [include/Actions.hpp](../include/Actions.hpp), [src/Actions.cpp](../src/Actions.cpp) | Maps resolved `Action` values to Core Audio mute/deafen calls, `SendInput` media keys, `LockWorkStation()`, or `ShellExecuteW` app launches, and applies PTT state (`HandlePttStateChanged`). |
+| **Action Dispatcher** | [include/Actions.hpp](../include/Actions.hpp), [src/Actions.cpp](../src/Actions.cpp) | Maps resolved `Action` values to Core Audio mute/deafen calls, `SendInput` media keys, `LockWorkStation()`, always-on-top window pinning, or `ShellExecuteW` app launches, and applies PTT state (`HandlePttStateChanged`). |
 | **Audio Subsystem** | [include/Audio.hpp](../include/Audio.hpp), [src/Audio.cpp](../src/Audio.cpp) | Core Audio COM (`IMMDeviceEnumerator`, `IAudioEndpointVolume`) for capture/render mute state, `PlaySoundW` feedback FX, event-driven `IAudioEndpointVolumeCallback` / `IMMNotificationClient` listeners, and `SendMediaKey()` (`SendInput`). |
 | **Persistent Mic Badge** | [include/MicOverlay.hpp](../include/MicOverlay.hpp), [src/MicOverlay.cpp](../src/MicOverlay.cpp) | Click-through (`WS_EX_TRANSPARENT`), DPI-aware topmost pill (`CopilotMicOverlayClass`) displaying `MICROPHONE MUTED` whenever the default capture endpoint is muted. |
 | **System Tray** | [include/Tray.hpp](../include/Tray.hpp), [src/Tray.cpp](../src/Tray.cpp) | `Shell_NotifyIconW` (`NOTIFYICON_VERSION_4`) tray icon with `TaskbarCreated` recovery and right-click Exit context menu. |
-| **Registration & Install** | [include/AppRegister.hpp](../include/AppRegister.hpp), [src/AppRegister.cpp](../src/AppRegister.cpp) | Self-relocation to `%LOCALAPPDATA%\CopilotButton\CopilotButton.exe`, AUMID + Start Menu `.lnk` + `App Paths` + `Apps & Features` Uninstall registry entries, Task Scheduler (`/rl highest`) autostart, and full uninstall cleanup. |
-| **Manifest & Resources** | [resources/app.manifest](../resources/app.manifest), [resources/app.rc](../resources/app.rc) | Embeds `requireAdministrator`, Per-Monitor V2 DPI awareness, Windows 10/11 compatibility GUID, and application icon (`IDI_APP_ICON = 101`). |
+| **Installer** | [installer/CopilotButton.iss](../installer/CopilotButton.iss), [scripts/build-installer.ps1](../scripts/build-installer.ps1) | Inno Setup script producing `CopilotButtonSetup.exe`: per-user install, optional `HKCU\...\Run` autostart, Start Menu shortcut with AUMID, uninstall, and cleanup of 4.0.0 and older installs. |
+| **Manifest & Resources** | [resources/app.manifest](../resources/app.manifest), [resources/app.rc](../resources/app.rc) | Embeds `asInvoker`, Per-Monitor V2 DPI awareness, Windows 10/11 compatibility GUID, and application icon (`IDI_APP_ICON = 101`). |
 | **Unit Tests** | [tests/KeyHookTests.cpp](../tests/KeyHookTests.cpp) | Standalone CTest suite verifying `KeyHookLogic` transitions, `MAGIC_INJECTED_TAG`, `VK_PACKET` guard, atomic early-flush, stuck-modifier recovery, trailing window, and PTT behavior. |
 
 ### Component & Thread Interaction Diagram
@@ -55,16 +55,19 @@ flowchart LR
 
 ## 2. Process Startup, Privileges & Threading Model
 
-### Startup & Installation Lifecycle (`src/main.cpp`, `src/AppRegister.cpp`)
+### Startup Lifecycle (`src/main.cpp`)
 
-1. **Version smoke short-circuit**: If invoked with `--version` or `/version`, `WinMain` returns `0` immediately before relocation, single-instance checks, COM/UI setup, or the message loop.
-2. **Uninstall short-circuit**: If invoked with `--uninstall` or `/uninstall`, runs `UninstallApp(silent)` (supports `--silent`, `/silent`, `/quiet`, `/qn`, `/S`) and exits.
-2. **Portable vs Installed mode**: `IsPortableMode()` checks `--portable`, `/portable`, or a sibling `portable.flag` file.
-   - In non-portable mode, `CheckAndPerformSelfRelocate()` copies the executable to `%LOCALAPPDATA%\CopilotButton\CopilotButton.exe`, terminates any older running instance, relaunches with `--delete-source "<oldPath>"`, and exits the original process.
-   - The relocated instance calls `CleanupOldSourceIfRequested(hWnd)`, which attempts `DeleteFileW` immediately and, if the old binary is still locked, retries via a 500 ms Win32 timer on the host window up to 20 times.
-3. **Single instance**: `EnsureSingleInstance()` terminates any existing `CopilotButton.exe` process via `CreateToolhelp32Snapshot` + `TerminateProcess`, waits 50 ms, and acquires `Global\CopilotButton_SingleInstance_Mutex`.
-4. **Elevation & UIPI**: Because [resources/app.manifest](../resources/app.manifest) specifies `level="requireAdministrator"` (required so `WH_KEYBOARD_LL` sees input when elevated apps/games have focus), Windows UIPI blocks messages from Medium-IL `explorer.exe` by default. `main.cpp` explicitly allows `WM_CLOSE`, `WM_USER_TRAY_ICON`, `WM_COMMAND`, and `TaskbarCreated` via both `ChangeWindowMessageFilter` and `ChangeWindowMessageFilterEx`.
-5. **Autostart via Task Scheduler**: Windows Explorer silently skips `HKCU\...\Run` entries whose binaries require elevation. `SetAutoStartRegistry()` therefore deletes any stale `HKCU\...\Run\CopilotButton` value and manages a logon task via `schtasks.exe /create /tn "CopilotButton" ... /sc onlogon /rl highest /f`.
+1. **Version smoke short-circuit**: `--version` or `/version` returns `0` before single-instance checks, COM/UI setup, or the message loop.
+2. **Single instance**: `EnsureSingleInstance()` acquires `Local\CopilotButton_SingleInstance_Mutex` and looks for an existing `CopilotButtonHost` window (which also detects an elevated 4.0.0). If either exists, the new process exits.
+3. **Privileges**: The app runs as `asInvoker`. The trade-off is UIPI: while an elevated window has focus, `WH_KEYBOARD_LL` does not see its input, so the Copilot key is not intercepted there and such windows cannot be pinned.
+
+### Installer (`installer/CopilotButton.iss`)
+
+- Installs per user to `%LOCALAPPDATA%\Programs\CopilotButton` without elevation. The engine itself never installs, registers or deletes anything.
+- Closes a running instance by posting `WM_CLOSE` to `CopilotButtonHost` before install and uninstall.
+- Autostart is a `HKCU\...\Run` value controlled by an installer checkbox.
+- Upgrading from 4.0.0 or older removes the old folder, registry entries and elevated `CopilotButton` scheduled task. Deleting that task may show one UAC prompt.
+- In releases the engine is signed before it is packed, then the installer is signed.
 
 ### Threads & Concurrency Boundaries
 
@@ -72,7 +75,7 @@ All Win32 window state, GDI rendering, and `KeyHook` state machine variables are
 
 | Thread | Apartment / Loop | Responsibilities & Synchronization |
 | --- | --- | --- |
-| **Main UI Thread** | COM STA (`COINIT_APARTMENTTHREADED \| COINIT_DISABLE_OLE1DDE`), `GetMessageW` pump | Runs `HostWndProc`, `KeyHook::LowLevelProc` and its 3 Win32 timers, `TrayManager`, `MicOverlay`, and the transient `CleanupOldSourceIfRequested` Win32 timer (when relocating). |
+| **Main UI Thread** | COM STA (`COINIT_APARTMENTTHREADED \| COINIT_DISABLE_OLE1DDE`), `GetMessageW` pump | Runs `HostWndProc`, `KeyHook::LowLevelProc` and its 3 Win32 timers, `TrayManager`, and `MicOverlay`. |
 | **Core Audio Callback Threads** | OS-managed RPC / MMDevApi threads | `MicEndpointCallback::OnNotify` posts `WM_USER_MIC_STATE_CHANGED`; `MicDeviceNotificationClient::OnDefaultDeviceChanged` / `OnDeviceStateChanged` posts `WM_USER_AUDIO_DEVICE_CHANGED` (which re-attaches `IAudioEndpointVolume` on the main thread via `RefreshMicNotification()`). |
 
 ### Internal `HostWndProc` Message Map (`src/main.cpp`)
@@ -155,6 +158,7 @@ stateDiagram-v2
    - Holding Copilot for `>= holdMs` (250 ms) sets `m_holdTriggered = true` and either triggers `onPttChanged(true, false)` (for `Action::PushToTalk`) or dispatches `m_cfg.holdAction`.
    - Short release (`!m_holdTriggered`) increments `m_tapCount` and starts `MultiPress` (`doubleTapMs = 250`), dispatching `action1`..`action4`.
    - `KeyHook::Uninstall()` calls `ResetOnUninstall()` to cancel all 3 timers and silently re-mute the mic (`onPttChanged(false, true)`) if PTT was active.
+   - `EVENT_SYSTEM_DESKTOPSWITCH` (lock screen, UAC) calls `ResetOnDesktopSwitch()`, since key-ups on the secure desktop never reach the hook. As a fallback, an `LWin` down in `Passed` more than `WIN_REPEAT_GAP_MS` after the previous one is treated as a new press.
 
 ---
 
@@ -182,8 +186,8 @@ Use the standalone read-only probe script [scripts/copilot-key-probe.ps1](../scr
 #    (If CopilotButton.exe stays running, start this probe AFTER CopilotButton.exe so
 #    LIFO hook ordering lets the probe see raw hardware events first.)
 
-# 2. Open an elevated (Administrator) PowerShell prompt (required if CopilotButton.exe or
-#    another elevated window has focus, due to Windows UIPI), then run:
+# 2. Open an elevated (Administrator) PowerShell prompt (required if an elevated
+#    window has focus, due to Windows UIPI), then run:
 .\scripts\copilot-key-probe.ps1
 
 # Optional: log ALL keys (useful to test fast Shift+Letter or Win+Key early-flush timing)

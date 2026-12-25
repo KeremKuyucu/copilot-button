@@ -337,6 +337,46 @@ void TestTapsHoldAndPtt() {
     }
 }
 
+void TestLostKeyUpRecovery() {
+    // Win+L: LWin-up is lost on the secure desktop, next press must still work
+    {
+        TestHarness h;
+        h.PressWin(1000, true);
+        h.logic.OnWinPassTimer();
+        CHECK(h.PressWin(1500, true)); // auto-repeat stays swallowed
+        CHECK(h.logic.State() == KeyHookLogic::CopState::Passed);
+        h.PressKey('L', 0x26, 1600, true);
+        h.ClearLogs();
+
+        CHECK(h.PressWin(9000, true));
+        CHECK(h.logic.State() == KeyHookLogic::CopState::Waiting);
+        CHECK(h.PressKey('E', 0x12, 9010, true));
+        CHECK(h.sentBatches.size() == 1 && h.sentBatches[0].size() == 2);
+        CHECK(h.sentBatches[0][0].vk == VK_LWIN && h.sentBatches[0][1].vk == 'E');
+    }
+
+    // Desktop switch while Copilot is held must not leave Win/Shift swallowed
+    {
+        Config cfg;
+        cfg.holdAction = Action::PushToTalk;
+        TestHarness h(cfg);
+        h.PressWin(1000, true);
+        h.PressShift(1002, true);
+        h.PressF23(1004, true);
+        h.logic.OnHoldTimer();
+        CHECK(h.logic.IsPttActive());
+
+        h.logic.ResetOnDesktopSwitch();
+        CHECK(h.logic.State() == KeyHookLogic::CopState::Idle);
+        CHECK(!h.logic.IsPttActive());
+        CHECK(h.pttEvents.size() == 2 && !h.pttEvents[1].active && !h.pttEvents[1].silent);
+        CHECK(!h.PressShift(1100, true));
+        CHECK(!h.PressShift(1150, false));
+        CHECK(h.PressF23(1200, true));
+        CHECK(h.logic.State() == KeyHookLogic::CopState::Copilot);
+    }
+}
+
 } // namespace
 
 int main() {
@@ -348,6 +388,7 @@ int main() {
     TestLateF23AndReverseChordRecovery();
     TestTrailingReleaseWindow();
     TestTapsHoldAndPtt();
-    std::cout << "All 8 KeyHookLogic test suites passed.\n";
+    TestLostKeyUpRecovery();
+    std::cout << "All 9 KeyHookLogic test suites passed.\n";
     return 0;
 }

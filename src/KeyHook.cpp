@@ -81,7 +81,13 @@ bool KeyHook::Install(ActionCallback cb, HWND msgWnd, PttStateCallback onPttChan
     m_logic.Init(std::move(host));
 
     m_hook = SetWindowsHookExW(WH_KEYBOARD_LL, LowLevelProc, GetModuleHandleW(nullptr), 0);
-    return m_hook != nullptr;
+    if (!m_hook) {
+        return false;
+    }
+
+    m_deskHook = SetWinEventHook(EVENT_SYSTEM_DESKTOPSWITCH, EVENT_SYSTEM_DESKTOPSWITCH,
+                                 nullptr, OnDesktopSwitch, 0, 0, WINEVENT_OUTOFCONTEXT);
+    return true;
 }
 
 KeyHook::~KeyHook() { Uninstall(); }
@@ -91,11 +97,21 @@ void KeyHook::Uninstall() {
         UnhookWindowsHookEx(m_hook);
         m_hook = nullptr;
     }
+    if (m_deskHook) {
+        UnhookWinEvent(m_deskHook);
+        m_deskHook = nullptr;
+    }
     m_logic.ResetOnUninstall();
 }
 
 void KeyHook::UpdateConfig(const Config& cfg) {
     m_logic.UpdateConfig(cfg);
+}
+
+void CALLBACK KeyHook::OnDesktopSwitch(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD) {
+    if (s_instance) {
+        s_instance->m_logic.ResetOnDesktopSwitch();
+    }
 }
 
 void CALLBACK KeyHook::OnWinPassTimer(HWND, UINT, UINT_PTR, DWORD) {

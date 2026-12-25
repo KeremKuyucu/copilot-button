@@ -16,7 +16,6 @@ add_compile_definitions(UNICODE _UNICODE WIN32_LEAN_AND_MEAN)
 set(SOURCES
     src/main.cpp
     src/Tray.cpp
-    src/AppRegister.cpp
     src/Audio.cpp
     src/KeyHookLogic.cpp
     src/KeyHook.cpp
@@ -39,10 +38,8 @@ target_link_libraries(CopilotButton PRIVATE
     user32
     shell32
     ole32
-    oleaut32
     uuid
     winmm
-    advapi32
     gdi32
     dwmapi
 )

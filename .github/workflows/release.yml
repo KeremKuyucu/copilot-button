@@ -8,9 +8,9 @@
 # Process:
 #   1. Run reusable CI workflow (sync, py_compile, strict build, static check, CTest, smoke test)
 #   2. Download unsigned CopilotButton.exe artifact
-#   3. Verify version consistency across binary, app.rc, app.manifest, AppRegister.cpp
+#   3. Verify version consistency across binary, app.rc, app.manifest
 #   4. Generate release notes with Gemini API if missing
-#   5. Sign CopilotButton.exe using $RUNNER_TEMP/signing.pfx & verify strictly
+#   5. Sign CopilotButton.exe, build CopilotButtonSetup.exe from it, then sign the installer
 #   6. Generate SHA256SUMS.txt & publish GitHub Release
 # ============================================================
 
@@ -118,15 +118,6 @@ jobs:
             throw "resources/app.manifest version mismatch: expected '$v4', got '$manifestVer'"
           }
 
-          $appReg = Get-Content "src\AppRegister.cpp" -Raw
-          if ($appReg -notmatch 'APP_VERSION\s*=\s*L"([^"]+)"') {
-            throw "Could not find APP_VERSION in src/AppRegister.cpp"
-          }
-          $regVer = $matches[1].Trim()
-          if ($regVer -ne $v) {
-            throw "src/AppRegister.cpp APP_VERSION mismatch: expected '$v', got '$regVer'"
-          }
-
           Write-Host "Version consistency verified: v=$v (v4=$v4)"
 
       # ── Set up Python ─────────────────────────────────────
@@ -178,6 +169,15 @@ jobs:
             Write-Warning "signtool.exe not found on runner."
           }
 
+      # ── Ensure Inno Setup ─────────────────────────────────
+      - name: Ensure Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe")) {
+            choco install innosetup --no-progress -y
+            if ($LASTEXITCODE -ne 0) { throw "Inno Setup installation failed." }
+          }
+
       # ── Sign Application Binaries ─────────────────────────
       - name: Sign Binaries
         shell: pwsh
@@ -216,33 +216,40 @@ jobs:
               "http://timestamp.globalsign.com/tsa/r6advanced1"
             )
 
-            $file = "${{ github.workspace }}\CopilotButton.exe"
-            Write-Host "Signing CopilotButton.exe..."
-            $signed = $false
-            foreach ($ts in $timestampServers) {
-              Write-Host "  Trying timestamp server: $ts"
-              $signArgs = @("sign", "/fd", "SHA256", "/tr", $ts, "/td", "SHA256", "/f", $pfxPath)
-              if ($pfxPassword) {
-                $signArgs += @("/p", $pfxPassword)
+            # Motor, yükleyiciye gömülmeden önce imzalanmalıdır
+            foreach ($name in "CopilotButton.exe", "CopilotButtonSetup.exe") {
+              if ($name -eq "CopilotButtonSetup.exe") {
+                ./scripts/build-installer.ps1
+                if ($LASTEXITCODE -ne 0) { throw "Installer build failed." }
               }
-              $signArgs += $file
+              $file = "${{ github.workspace }}\$name"
+              Write-Host "Signing $name..."
+              $signed = $false
+              foreach ($ts in $timestampServers) {
+                Write-Host "  Trying timestamp server: $ts"
+                $signArgs = @("sign", "/fd", "SHA256", "/tr", $ts, "/td", "SHA256", "/f", $pfxPath)
+                if ($pfxPassword) {
+                  $signArgs += @("/p", $pfxPassword)
+                }
+                $signArgs += $file
 
-              & $signtool @signArgs 2>&1
-              if ($LASTEXITCODE -eq 0) {
-                Write-Host "  Successfully signed CopilotButton.exe with $ts"
-                $signed = $true
-                break
+                & $signtool @signArgs 2>&1
+                if ($LASTEXITCODE -eq 0) {
+                  Write-Host "  Successfully signed $name with $ts"
+                  $signed = $true
+                  break
+                }
               }
-            }
-            if (-not $signed) {
-              throw "Failed to sign CopilotButton.exe on all timestamp servers."
-            }
+              if (-not $signed) {
+                throw "Failed to sign $name on all timestamp servers."
+              }
 
-            & $signtool verify /pa /v $file 2>&1
-            if ($LASTEXITCODE -ne 0) {
-              throw "Signature verification failed for CopilotButton.exe (exit code $LASTEXITCODE)."
+              & $signtool verify /pa /v $file 2>&1
+              if ($LASTEXITCODE -ne 0) {
+                throw "Signature verification failed for $name (exit code $LASTEXITCODE)."
+              }
+              Write-Host "Signature verified for $name."
             }
-            Write-Host "Signature verified for CopilotButton.exe."
           } finally {
             Remove-Item -Path $pfxPath -Force -ErrorAction SilentlyContinue
           }
@@ -254,15 +261,13 @@ jobs:
           $distDir = "${{ github.workspace }}\dist"
           New-Item -ItemType Directory -Path $distDir -Force | Out-Null
 
-          $exe = "${{ github.workspace }}\CopilotButton.exe"
-          $target = "$distDir\CopilotButton.exe"
-          Copy-Item $exe -Destination $target
-
-          $hash = (Get-FileHash -Path $target -Algorithm SHA256).Hash.ToLowerInvariant()
-          $checksumLine = "$hash  CopilotButton.exe"
-          $checksumFile = "$distDir\SHA256SUMS.txt"
-          [IO.File]::WriteAllText($checksumFile, "$checksumLine`n", [Text.UTF8Encoding]::new($false))
-          Write-Host "Generated checksum: $checksumLine"
+          $lines = foreach ($name in "CopilotButtonSetup.exe", "CopilotButton.exe") {
+            Copy-Item "${{ github.workspace }}\$name" -Destination $distDir
+            $hash = (Get-FileHash -Path "$distDir\$name" -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $name"
+          }
+          [IO.File]::WriteAllText("$distDir\SHA256SUMS.txt", ($lines -join "`n") + "`n", [Text.UTF8Encoding]::new($false))
+          Write-Host "Generated checksums:`n$($lines -join "`n")"
 
       # ── Upload Artifacts ──────────────────────────────────
       - name: Upload Build Artifacts
@@ -283,6 +288,7 @@ jobs:
           name: Copilot Button v${{ steps.ver.outputs.version }}
           body_path: ${{ hashFiles(format('.github/releases/RELEASE_{0}.md', steps.ver.outputs.version)) != '' && format('.github/releases/RELEASE_{0}.md', steps.ver.outputs.version) || '' }}
           files: |
+            dist/CopilotButtonSetup.exe
             dist/CopilotButton.exe
             dist/SHA256SUMS.txt
           draft: false

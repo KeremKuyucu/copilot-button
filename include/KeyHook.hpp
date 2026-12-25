@@ -34,9 +34,13 @@ private:
     static void CALLBACK OnMultiPressTimer(HWND, UINT, UINT_PTR, DWORD);
     static void CALLBACK OnWinPassTimer(HWND, UINT, UINT_PTR, DWORD);
 
+    // Kilit ekranı / UAC gibi masaüstü değişimleri
+    static void CALLBACK OnDesktopSwitch(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD);
+
     static KeyHook* s_instance;
 
     HHOOK            m_hook       = nullptr;
+    HWINEVENTHOOK    m_deskHook   = nullptr;
     HWND             m_msgWnd     = nullptr;   // SetTimer için pencere
     ActionCallback   m_callback;
     PttStateCallback m_onPttChanged;
