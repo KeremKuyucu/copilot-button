@@ -13,7 +13,7 @@ A small Windows utility I built for myself to remap my laptop's Copilot key (`LW
 
 ## Usage
 
-Run `CopilotButton.exe`. By default, it moves itself to `%LOCALAPPDATA%\CopilotButton\`, registers with Windows (including startup), and runs in the system tray.
+Run `CopilotButton.exe`. By default, it moves itself to `%ProgramFiles%\CopilotButton\`, registers with Windows (including startup), and runs in the system tray.
 
 - **Portable mode:** Run with `--portable` or place an empty `portable.flag` file next to the executable to run from the current folder without registry/startup entries.
 - **Version check:** Run `CopilotButton.exe --version` to exit immediately with code `0` without relocating or starting the tray UI.

@@ -20,7 +20,7 @@ Copilot Button is a single-binary, elevated (`requireAdministrator`) Windows des
 | **Audio Subsystem** | [include/Audio.hpp](../include/Audio.hpp), [src/Audio.cpp](../src/Audio.cpp) | Core Audio COM (`IMMDeviceEnumerator`, `IAudioEndpointVolume`) for capture/render mute state, `PlaySoundW` feedback FX, event-driven `IAudioEndpointVolumeCallback` / `IMMNotificationClient` listeners, and `SendMediaKey()` (`SendInput`). |
 | **Persistent Mic Badge** | [include/MicOverlay.hpp](../include/MicOverlay.hpp), [src/MicOverlay.cpp](../src/MicOverlay.cpp) | Click-through (`WS_EX_TRANSPARENT`), DPI-aware topmost pill (`CopilotMicOverlayClass`) displaying `MICROPHONE MUTED` whenever the default capture endpoint is muted. |
 | **System Tray** | [include/Tray.hpp](../include/Tray.hpp), [src/Tray.cpp](../src/Tray.cpp) | `Shell_NotifyIconW` (`NOTIFYICON_VERSION_4`) tray icon with `TaskbarCreated` recovery and right-click Exit context menu. |
-| **Registration & Install** | [include/AppRegister.hpp](../include/AppRegister.hpp), [src/AppRegister.cpp](../src/AppRegister.cpp) | Self-relocation to `%LOCALAPPDATA%\CopilotButton\CopilotButton.exe`, AUMID + Start Menu `.lnk` + `App Paths` + `Apps & Features` Uninstall registry entries, Task Scheduler (`/rl highest`) autostart, and full uninstall cleanup. |
+| **Registration & Install** | [include/AppRegister.hpp](../include/AppRegister.hpp), [src/AppRegister.cpp](../src/AppRegister.cpp) | Self-relocation to `%ProgramFiles%\CopilotButton\CopilotButton.exe`, AUMID + Start Menu `.lnk` + `App Paths` + `Apps & Features` Uninstall registry entries, Task Scheduler (`/rl highest`) autostart, and full uninstall cleanup. |
 | **Manifest & Resources** | [resources/app.manifest](../resources/app.manifest), [resources/app.rc](../resources/app.rc) | Embeds `requireAdministrator`, Per-Monitor V2 DPI awareness, Windows 10/11 compatibility GUID, and application icon (`IDI_APP_ICON = 101`). |
 | **Unit Tests** | [tests/KeyHookTests.cpp](../tests/KeyHookTests.cpp) | Standalone CTest suite verifying `KeyHookLogic` transitions, `MAGIC_INJECTED_TAG`, `VK_PACKET` guard, atomic early-flush, stuck-modifier recovery, trailing window, and PTT behavior. |
 
@@ -60,11 +60,11 @@ flowchart LR
 1. **Version smoke short-circuit**: If invoked with `--version` or `/version`, `WinMain` returns `0` immediately before relocation, single-instance checks, COM/UI setup, or the message loop.
 2. **Uninstall short-circuit**: If invoked with `--uninstall` or `/uninstall`, runs `UninstallApp(silent)` (supports `--silent`, `/silent`, `/quiet`, `/qn`, `/S`) and exits.
 2. **Portable vs Installed mode**: `IsPortableMode()` checks `--portable`, `/portable`, or a sibling `portable.flag` file.
-   - In non-portable mode, `CheckAndPerformSelfRelocate()` copies the executable to `%LOCALAPPDATA%\CopilotButton\CopilotButton.exe`, terminates any older running instance, relaunches with `--delete-source "<oldPath>"`, and exits the original process.
+   - In non-portable mode, `CheckAndPerformSelfRelocate()` copies the executable to `%ProgramFiles%\CopilotButton\CopilotButton.exe` (admin-writable only, because the logon task runs it elevated without a UAC prompt), terminates any older running instance, relaunches with `--delete-source "<oldPath>"`, and exits the original process.
    - The relocated instance calls `CleanupOldSourceIfRequested(hWnd)`, which attempts `DeleteFileW` immediately and, if the old binary is still locked, retries via a 500 ms Win32 timer on the host window up to 20 times.
 3. **Single instance**: `EnsureSingleInstance()` terminates any existing `CopilotButton.exe` process via `CreateToolhelp32Snapshot` + `TerminateProcess`, waits 50 ms, and acquires `Global\CopilotButton_SingleInstance_Mutex`.
 4. **Elevation & UIPI**: Because [resources/app.manifest](../resources/app.manifest) specifies `level="requireAdministrator"` (required so `WH_KEYBOARD_LL` sees input when elevated apps/games have focus), Windows UIPI blocks messages from Medium-IL `explorer.exe` by default. `main.cpp` explicitly allows `WM_CLOSE`, `WM_USER_TRAY_ICON`, `WM_COMMAND`, and `TaskbarCreated` via both `ChangeWindowMessageFilter` and `ChangeWindowMessageFilterEx`.
-5. **Autostart via Task Scheduler**: Windows Explorer silently skips `HKCU\...\Run` entries whose binaries require elevation. `SetAutoStartRegistry()` therefore deletes any stale `HKCU\...\Run\CopilotButton` value and manages a logon task via `schtasks.exe /create /tn "CopilotButton" ... /sc onlogon /rl highest /f`.
+5. **Autostart via Task Scheduler**: Windows Explorer silently skips `HKCU\...\Run` entries whose binaries require elevation. `SetAutoStartRegistry()` therefore deletes any stale `HKCU\...\Run\CopilotButton` value and manages the `CopilotButton` logon task through the Task Scheduler COM API (`HighestAvailable`, allowed on battery, no execution time limit). The task is only registered when running from the install directory.
 
 ### Threads & Concurrency Boundaries
 
@@ -155,6 +155,7 @@ stateDiagram-v2
    - Holding Copilot for `>= holdMs` (250 ms) sets `m_holdTriggered = true` and either triggers `onPttChanged(true, false)` (for `Action::PushToTalk`) or dispatches `m_cfg.holdAction`.
    - Short release (`!m_holdTriggered`) increments `m_tapCount` and starts `MultiPress` (`doubleTapMs = 250`), dispatching `action1`..`action4`.
    - `KeyHook::Uninstall()` calls `ResetOnUninstall()` to cancel all 3 timers and silently re-mute the mic (`onPttChanged(false, true)`) if PTT was active.
+   - `EVENT_SYSTEM_DESKTOPSWITCH` (lock screen, UAC) calls `ResetOnDesktopSwitch()`, since key-ups on the secure desktop never reach the hook. As a fallback, an `LWin` down in `Passed` more than `WIN_REPEAT_GAP_MS` after the previous one is treated as a new press.
 
 ---
 
