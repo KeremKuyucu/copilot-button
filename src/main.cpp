@@ -139,7 +139,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int) {
 
     g_isPortable = IsPortableMode();
 
-    // ── Taşınabilir modda değilse %LOCALAPPDATA%\CopilotButton klasörüne taşı ──
+    // ── Taşınabilir modda değilse %ProgramFiles%\CopilotButton klasörüne taşı ──
     if (!g_isPortable) {
         if (CheckAndPerformSelfRelocate()) {
             return 0;
@@ -151,7 +151,9 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int) {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
 
     // ── Windows'a tanıt (AUMID + Başlat Menüsü Kısayolu + Ayarlar Listesi) ─
-    if (!g_isPortable) {
+    // Taşıma başarısız olduysa kullanıcı tarafından yazılabilir bir yol kaydedilmez.
+    const bool isInstalled = !g_isPortable && IsRunningFromInstallDir();
+    if (isInstalled) {
         RegisterAppWithWindows();
     }
 
@@ -191,8 +193,9 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int) {
     }
 
     // ── Sabit yapılandırma (include/Config.hpp) ───────────────────────
-    if (!g_isPortable) {
+    if (isInstalled) {
         CleanupOldSourceIfRequested(hWnd);
+        RemoveLegacyInstall();
         SetAutoStartRegistry(g_cfg.autoStart);
     }
 

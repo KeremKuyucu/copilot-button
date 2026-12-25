@@ -26,9 +26,15 @@ void SetAutoStartRegistry(bool enable);
 // Uygulamayı ve tüm bileşenlerini sistemden kaldırır (Kayıt Defteri, Görev Zamanlayıcı, Kısayollar, Dosyalar)
 bool UninstallApp(bool silent = false);
 
-// Uygulamanın her zaman %LOCALAPPDATA%\CopilotButton altında çalışmasını sağlar.
+// Uygulamanın her zaman %ProgramFiles%\CopilotButton altında çalışmasını sağlar.
 // Farklı bir konumdan açıldıysa kendini hedef klasöre kopyalar, yeni exe'yi başlatır ve true döner.
 bool CheckAndPerformSelfRelocate();
+
+// Geçerli exe kurulum klasöründen mi çalışıyor? Yükseltilmiş görev yalnızca bu durumda kaydedilir.
+bool IsRunningFromInstallDir();
+
+// Eski sürümlerin %LOCALAPPDATA%\CopilotButton altındaki kurulumunu temizler
+void RemoveLegacyInstall();
 
 // Eski kaynak dosyanın ana pencere zamanlayıcısı üzerinden silinmesi
 void CleanupOldSourceIfRequested(HWND hWnd);

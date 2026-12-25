@@ -4,6 +4,9 @@
 #include <propvarutil.h>
 #include <propkey.h>
 #include <tlhelp32.h>
+#include <sddl.h>
+#include <taskschd.h>
+#include <oleauto.h>
 #include <vector>
 
 static const wchar_t* APP_ID         = L"KeremKuyucu.CopilotButton";
@@ -18,6 +21,38 @@ static std::wstring GetCurrentExePath() {
     wchar_t path[MAX_PATH] = {};
     GetModuleFileNameW(nullptr, path, MAX_PATH);
     return path;
+}
+
+static std::wstring GetFolder(int csidl) {
+    wchar_t path[MAX_PATH] = {};
+    if (FAILED(SHGetFolderPathW(nullptr, csidl, nullptr, 0, path))) return {};
+    return path;
+}
+
+// Kurulum klasörü yalnızca yöneticilerce yazılabilir olmalıdır: zamanlanmış görev
+// bu exe'yi UAC sormadan yükseltilmiş yetkiyle çalıştırır.
+static std::wstring GetInstallDir() {
+    std::wstring base = GetFolder(CSIDL_PROGRAM_FILES);
+    return base.empty() ? base : base + L"\\CopilotButton";
+}
+
+// 4.0.0 ve öncesinin kullanıcı tarafından yazılabilir kurulum klasörü
+static std::wstring GetLegacyInstallDir() {
+    std::wstring base = GetFolder(CSIDL_LOCAL_APPDATA);
+    return base.empty() ? base : base + L"\\CopilotButton";
+}
+
+bool IsRunningFromInstallDir() {
+    std::wstring dir = GetInstallDir();
+    return !dir.empty() &&
+           _wcsicmp(GetCurrentExePath().c_str(), (dir + L"\\CopilotButton.exe").c_str()) == 0;
+}
+
+void RemoveLegacyInstall() {
+    std::wstring dir = GetLegacyInstallDir();
+    if (dir.empty()) return;
+    DeleteFileW((dir + L"\\CopilotButton.exe").c_str());
+    RemoveDirectoryW(dir.c_str());   // Yalnızca klasör boşsa silinir
 }
 
 bool HasCommandLineFlag(const wchar_t* flag) {
@@ -261,6 +296,82 @@ void RegisterAppWithWindows() {
     }
 }
 
+static std::wstring GetCurrentUserSid() {
+    std::wstring result;
+    HANDLE token = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return result;
+
+    DWORD len = 0;
+    GetTokenInformation(token, TokenUser, nullptr, 0, &len);
+    std::vector<BYTE> buf(len);
+    if (len > 0 && GetTokenInformation(token, TokenUser, buf.data(), len, &len)) {
+        LPWSTR sid = nullptr;
+        if (ConvertSidToStringSidW(reinterpret_cast<TOKEN_USER*>(buf.data())->User.Sid, &sid)) {
+            result = sid;
+            LocalFree(sid);
+        }
+    }
+    CloseHandle(token);
+    return result;
+}
+
+// schtasks.exe pil ve süre sınırı ayarlarını sunmadığından görev XML ile tanımlanır.
+// Varsayılanlar pilde başlatmayı engeller, fiş çekilince ve 72 saat sonra süreci sonlandırır.
+static std::wstring BuildLogonTaskXml(const std::wstring& exePath, const std::wstring& sid) {
+    std::wstring exe;
+    for (wchar_t c : exePath) {
+        if (c == L'&') exe += L"&amp;";
+        else           exe += c;
+    }
+    return
+        L"<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">"
+        L"<Triggers><LogonTrigger><UserId>" + sid + L"</UserId></LogonTrigger></Triggers>"
+        L"<Principals><Principal id=\"Author\"><UserId>" + sid + L"</UserId>"
+        L"<LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel>"
+        L"</Principal></Principals>"
+        L"<Settings>"
+        L"<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>"
+        L"<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>"
+        L"<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>"
+        L"<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>"
+        L"</Settings>"
+        L"<Actions Context=\"Author\"><Exec><Command>\"" + exe + L"\"</Command></Exec></Actions>"
+        L"</Task>";
+}
+
+static void UpdateLogonTask(bool enable) {
+    ITaskService* service = nullptr;
+    if (FAILED(CoCreateInstance(__uuidof(TaskScheduler), nullptr, CLSCTX_INPROC_SERVER,
+                                IID_PPV_ARGS(&service)))) {
+        return;
+    }
+
+    VARIANT empty = {};
+    BSTR root = SysAllocString(L"\\");
+    BSTR name = SysAllocString(L"CopilotButton");
+    ITaskFolder* folder = nullptr;
+    if (SUCCEEDED(service->Connect(empty, empty, empty, empty)) &&
+        SUCCEEDED(service->GetFolder(root, &folder)) && folder) {
+        if (enable) {
+            std::wstring sid = GetCurrentUserSid();
+            if (!sid.empty()) {
+                BSTR xml = SysAllocString(BuildLogonTaskXml(GetCurrentExePath(), sid).c_str());
+                IRegisteredTask* task = nullptr;
+                folder->RegisterTask(name, xml, TASK_CREATE_OR_UPDATE, empty, empty,
+                                     TASK_LOGON_INTERACTIVE_TOKEN, empty, &task);
+                if (task) task->Release();
+                SysFreeString(xml);
+            }
+        } else {
+            folder->DeleteTask(name, 0);
+        }
+        folder->Release();
+    }
+    SysFreeString(name);
+    SysFreeString(root);
+    service->Release();
+}
+
 void SetAutoStartRegistry(bool enable) {
     // 1. HKCU\...\Run altındaki kaydı daima temizle:
     // Copilot Button yönetici yetkisi (requireAdministrator) ile çalıştığından,
@@ -273,21 +384,39 @@ void SetAutoStartRegistry(bool enable) {
         RegCloseKey(hKey);
     }
 
-    std::wstring exePath = GetCurrentExePath();
-    wchar_t schCmd[1024] = {};
-    if (enable) {
-        swprintf_s(schCmd, 1024, L"schtasks.exe /create /tn \"CopilotButton\" /tr \"\\\"%s\\\"\" /sc onlogon /rl highest /f", exePath.c_str());
-    } else {
-        swprintf_s(schCmd, 1024, L"schtasks.exe /delete /tn \"CopilotButton\" /f");
+    HRESULT hrInit = CoInitialize(nullptr);
+    UpdateLogonTask(enable);
+    if (SUCCEEDED(hrInit)) {
+        CoUninitialize();
     }
+}
+
+// Süreç kapandıktan sonra kurulum klasörlerini silecek arka plan cmd işlemi
+static void ScheduleInstallCleanup() {
+    std::wstring sysDir     = GetFolder(CSIDL_SYSTEM);
+    std::wstring installDir = GetInstallDir();
+    std::wstring legacyDir  = GetLegacyInstallDir();
+    if (sysDir.empty()) return;
+
+    std::wstring cmdExe   = sysDir + L"\\cmd.exe";
+    std::wstring cleanCmd = L"cmd.exe /d /c " + sysDir + L"\\ping.exe 127.0.0.1 -n 3 >nul";
+    if (!installDir.empty()) cleanCmd += L" & rmdir /s /q \"" + installDir + L"\"";
+    if (!legacyDir.empty())  cleanCmd += L" & rmdir /s /q \"" + legacyDir + L"\"";
+    if (!IsRunningFromInstallDir()) {
+        cleanCmd += L" & del /f /q \"" + GetCurrentExePath() + L"\"";
+    }
+
+    std::vector<wchar_t> cmdBuf(cleanCmd.begin(), cleanCmd.end());
+    cmdBuf.push_back(L'\0');
 
     STARTUPINFOW si = {};
     si.cb = sizeof(si);
     si.dwFlags = STARTF_USESHOWWINDOW;
     si.wShowWindow = SW_HIDE;
     PROCESS_INFORMATION pi = {};
-    if (CreateProcessW(nullptr, schCmd, nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
-        WaitForSingleObject(pi.hProcess, 2000);
+    // Çalışma dizini System32: kurulum klasörü cmd tarafından kilitlenmez
+    if (CreateProcessW(cmdExe.c_str(), cmdBuf.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
+                       nullptr, sysDir.c_str(), &si, &pi)) {
         CloseHandle(pi.hProcess);
         CloseHandle(pi.hThread);
     }
@@ -336,36 +465,6 @@ bool UninstallApp(bool silent) {
         SHChangeNotify(SHCNE_DELETE, SHCNF_PATHW, shortcutPath.c_str(), nullptr);
     }
 
-    // 5. Kurulum klasörünü (%LOCALAPPDATA%\CopilotButton) temizle
-    wchar_t localApp[MAX_PATH] = {};
-    if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, localApp))) {
-        std::wstring targetDir = std::wstring(localApp) + L"\\CopilotButton";
-
-        // Bu uninstaller süreci kapandığında hedef klasörü silecek arka plan cmd işlemi
-        std::wstring cleanCmd = L"cmd.exe /c ping 127.0.0.1 -n 2 >nul & rmdir /s /q \"" + targetDir + L"\"";
-
-        std::wstring currentExe = GetCurrentExePath();
-        if (currentExe.length() > targetDir.length()) {
-            std::wstring prefix = currentExe.substr(0, targetDir.length());
-            if (_wcsicmp(prefix.c_str(), targetDir.c_str()) != 0) {
-                cleanCmd += L" & del /f /q \"" + currentExe + L"\"";
-            }
-        }
-
-        std::vector<wchar_t> cmdBuf(cleanCmd.begin(), cleanCmd.end());
-        cmdBuf.push_back(L'\0');
-
-        STARTUPINFOW siClean = {};
-        siClean.cb = sizeof(siClean);
-        siClean.dwFlags = STARTF_USESHOWWINDOW;
-        siClean.wShowWindow = SW_HIDE;
-        PROCESS_INFORMATION piClean = {};
-        if (CreateProcessW(nullptr, cmdBuf.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &siClean, &piClean)) {
-            CloseHandle(piClean.hProcess);
-            CloseHandle(piClean.hThread);
-        }
-    }
-
     if (!silent) {
         MessageBoxW(
             nullptr,
@@ -375,33 +474,30 @@ bool UninstallApp(bool silent) {
         );
     }
 
+    // 5. Kurulum klasörlerini temizle. Çalışan exe silinemediğinden bu adım,
+    // mesaj kutusu kapandıktan sonra, süreç sonlanmadan hemen önce başlatılır.
+    ScheduleInstallCleanup();
     return true;
 }
 
 // ─────────────────────────────────────────────
-//  Kendi Kendini %LOCALAPPDATA%\CopilotButton Klasörüne Taşıma
+//  Kendi Kendini %ProgramFiles%\CopilotButton Klasörüne Taşıma
 // ─────────────────────────────────────────────
 bool CheckAndPerformSelfRelocate() {
     wchar_t currentExe[MAX_PATH] = {};
     GetModuleFileNameW(nullptr, currentExe, MAX_PATH);
 
-    wchar_t localApp[MAX_PATH] = {};
-    if (FAILED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, localApp))) {
+    std::wstring targetDir = GetInstallDir();
+    if (targetDir.empty()) {
         return false;
     }
 
-    std::wstring targetDir = std::wstring(localApp) + L"\\CopilotButton";
     std::wstring targetExe = targetDir + L"\\CopilotButton.exe";
 
-    // Zaten hedef konumda (%LOCALAPPDATA%\CopilotButton\CopilotButton.exe) çalışıyorsa taşıma yapma
+    // Zaten hedef konumda (%ProgramFiles%\CopilotButton\CopilotButton.exe) çalışıyorsa taşıma yapma
     if (_wcsicmp(currentExe, targetExe.c_str()) == 0) {
         return false;
     }
-
-    wchar_t curDir[MAX_PATH] = {};
-    wcscpy_s(curDir, currentExe);
-    wchar_t* lastSlash = wcsrchr(curDir, L'\\');
-    if (lastSlash) *lastSlash = L'\0';
 
     CreateDirectoryW(targetDir.c_str(), nullptr);
 
