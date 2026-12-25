@@ -17,6 +17,7 @@ enum class Action : int {
     NextTrack,
     PrevTrack,
     LockScreen,
+    PinWindow,
     CustomApp,
     PushToTalk
 };
@@ -35,12 +36,13 @@ struct Config {
     //   Action::NextTrack    - Sonraki parça
     //   Action::PrevTrack    - Önceki parça
     //   Action::LockScreen   - Ekranı kilitle
+    //   Action::PinWindow    - Etkin pencereyi her zaman üstte tut / bırak
     //   Action::CustomApp    - customAppPath ile belirtilen uygulamayı başlat
     //   Action::PushToTalk   - Bas-konuş (yalnızca holdAction için; basılı tutunca mikrofonu açar)
     Action       action1           = Action::MicMute;     // Tek tıklama
     Action       action2           = Action::PlayPause;   // Çift tıklama
     Action       action3           = Action::NextTrack;   // Üçlü tıklama
-    Action       action4           = Action::None;        // Dörtlü tıklama
+    Action       action4           = Action::PinWindow;   // Dörtlü tıklama
     Action       holdAction        = Action::CustomApp;   // Basılı tutma (holdMs)
     std::wstring customAppPath     = L"%LOCALAPPDATA%\\Programs\\antigravity\\Antigravity.exe";
 
@@ -50,5 +52,5 @@ struct Config {
 
     // Sistem ve ses davranışları
     bool         autoStart          = true;   // Taşınabilir mod dışında Windows başlangıcında otomatik çalışır
-    bool         soundFxEnabled     = true;   // Mikrofon susturma/açma ses efektleri
+    bool         soundFxEnabled     = true;   // Mikrofon ve pencere sabitleme ses efektleri
 };

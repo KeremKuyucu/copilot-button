@@ -4,6 +4,8 @@
 #include <endpointvolume.h>
 #include <mmsystem.h>
 #include <objbase.h>
+#include <cmath>
+#include <vector>
 
 // ─────────────────────────────────────────────
 //  IAudioEndpointVolume alma yardımcısı
@@ -114,23 +116,65 @@ void SendMediaKey(WORD vk) {
 // ─────────────────────────────────────────────
 //  Ses efekti – Windows Media klasöründen
 // ─────────────────────────────────────────────
-void PlayMicSound(bool muted) {
+static bool TryPlayMedia(const wchar_t* file) {
     wchar_t winDir[MAX_PATH];
     GetWindowsDirectoryW(winDir, MAX_PATH);
+    wchar_t path[MAX_PATH];
+    wsprintfW(path, L"%s\\Media\\%s", winDir, file);
+    return PlaySoundW(path, nullptr, SND_FILENAME | SND_ASYNC | SND_NODEFAULT) != FALSE;
+}
 
-    auto try_play = [&](const wchar_t* file) -> bool {
-        wchar_t path[MAX_PATH];
-        wsprintfW(path, L"%s\\Media\\%s", winDir, file);
-        return PlaySoundW(path, nullptr, SND_FILENAME | SND_ASYNC | SND_NODEFAULT) != FALSE;
+void PlayMicSound(bool muted) {
+    if (muted) {
+        if (!TryPlayMedia(L"Speech Off.wav"))
+            TryPlayMedia(L"Windows Pop-up Blocked.wav");
+    } else {
+        if (!TryPlayMedia(L"Speech On.wav"))
+            TryPlayMedia(L"Windows Navigation Start.wav");
+    }
+}
+
+// İki notalık kısa ve yumuşak bir ton üretir (bellekte 16 bit mono WAV)
+static std::vector<BYTE> BuildTwoToneWav(double firstHz, double secondHz) {
+    constexpr DWORD  RATE       = 44100;
+    constexpr DWORD  NOTE_LEN   = RATE * 90 / 1000;   // Nota başına 90 ms
+    constexpr double AMPLITUDE  = 32767.0 * 0.12;
+    constexpr double PI         = 3.14159265358979323846;
+    constexpr DWORD  DATA_BYTES = NOTE_LEN * 2 * sizeof(short);
+
+    std::vector<BYTE> wav;
+    wav.reserve(44 + DATA_BYTES);
+    auto tag = [&](const char* t) { wav.insert(wav.end(), t, t + 4); };
+    auto put = [&](DWORD v, int bytes) {
+        for (int i = 0; i < bytes; ++i) wav.push_back(static_cast<BYTE>(v >> (8 * i)));
     };
 
-    if (muted) {
-        if (!try_play(L"Speech Off.wav"))
-            try_play(L"Windows Pop-up Blocked.wav");
-    } else {
-        if (!try_play(L"Speech On.wav"))
-            try_play(L"Windows Navigation Start.wav");
+    tag("RIFF"); put(36 + DATA_BYTES, 4); tag("WAVE");
+    tag("fmt "); put(16, 4); put(1, 2); put(1, 2); put(RATE, 4); put(RATE * 2, 4); put(2, 2); put(16, 2);
+    tag("data"); put(DATA_BYTES, 4);
+
+    for (double hz : { firstHz, secondHz }) {
+        for (DWORD n = 0; n < NOTE_LEN; ++n) {
+            // Yarım sinüs zarf: nota başında ve sonunda çıtırtı olmaz
+            double envelope = std::sin(PI * n / NOTE_LEN);
+            double sample   = AMPLITUDE * envelope * std::sin(2.0 * PI * hz * n / RATE);
+            put(static_cast<DWORD>(static_cast<int>(sample)), 2);
+        }
     }
+    return wav;
+}
+
+void PlayPinSound(PinResult result) {
+    // SND_ASYNC çalarken belleği okur; tamponlar bu yüzden statiktir.
+    static const std::vector<BYTE> pinned   = BuildTwoToneWav(660.0, 880.0);   // Yükselen
+    static const std::vector<BYTE> unpinned = BuildTwoToneWav(880.0, 660.0);   // Alçalan
+    static const std::vector<BYTE> failed   = BuildTwoToneWav(330.0, 330.0);   // Kalın, çift
+
+    const std::vector<BYTE>& wav = (result == PinResult::Pinned)   ? pinned
+                                 : (result == PinResult::Unpinned) ? unpinned
+                                                                   : failed;
+    PlaySoundW(reinterpret_cast<LPCWSTR>(wav.data()), nullptr,
+               SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
 }
 
 // ─────────────────────────────────────────────

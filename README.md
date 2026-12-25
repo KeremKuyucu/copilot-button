@@ -7,7 +7,7 @@ A small Windows utility I built for myself to remap my laptop's Copilot key (`LW
 ## What It Does
 
 - Intercepts the Copilot key via a low-level keyboard hook (`WH_KEYBOARD_LL`) without breaking normal `Win+*` or `Shift+*` shortcuts.
-- Maps 1–4 taps and press-and-hold to actions (`MicMute`, `PushToTalk`, `PlayPause`, `NextTrack`, `PrevTrack`, `MasterMute`, `ToggleDeafen`, `LockScreen`, `CustomApp`, `None`).
+- Maps 1–4 taps and press-and-hold to actions (`MicMute`, `PushToTalk`, `PlayPause`, `NextTrack`, `PrevTrack`, `MasterMute`, `ToggleDeafen`, `LockScreen`, `PinWindow`, `CustomApp`, `None`).
 - Shows a persistent microphone mute status overlay when muted.
 - All settings are compiled directly from `include/Config.hpp` (no external config file).
 

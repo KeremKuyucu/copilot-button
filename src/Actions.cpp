@@ -106,6 +106,35 @@ static void LaunchCustomApp(const std::wstring& path) {
     }
 }
 
+static bool IsTopmost(HWND hwnd) {
+    return (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+}
+
+static bool IsShellWindow(HWND hwnd) {
+    wchar_t cls[64] = {};
+    GetClassNameW(hwnd, cls, 64);
+    return _wcsicmp(cls, L"Progman") == 0 ||
+           _wcsicmp(cls, L"WorkerW") == 0 ||
+           _wcsicmp(cls, L"Shell_TrayWnd") == 0 ||
+           _wcsicmp(cls, L"Shell_SecondaryTrayWnd") == 0;
+}
+
+// Pencerenin "her zaman üstte" durumunu değiştirir; sonucu pencereden okuyarak doğrular.
+static PinResult TogglePinned(HWND hwnd) {
+    // Yanıt vermeyen pencerede SetWindowPos hook thread'ini kilitler
+    if (!hwnd || IsShellWindow(hwnd) || IsHungAppWindow(hwnd)) {
+        return PinResult::Failed;
+    }
+
+    const bool pin = !IsTopmost(hwnd);
+    SetWindowPos(hwnd, pin ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    if (IsTopmost(hwnd) != pin) {
+        return PinResult::Failed;
+    }
+    return pin ? PinResult::Pinned : PinResult::Unpinned;
+}
+
 void DispatchAction(Action act, const Config& cfg) {
     switch (act) {
         case Action::MicMute: {
@@ -141,6 +170,12 @@ void DispatchAction(Action act, const Config& cfg) {
         case Action::LockScreen:
             LockWorkStation();
             break;
+
+        case Action::PinWindow: {
+            PinResult result = TogglePinned(GetForegroundWindow());
+            if (cfg.soundFxEnabled) PlayPinSound(result);
+            break;
+        }
 
         case Action::CustomApp:
             LaunchCustomApp(cfg.customAppPath);

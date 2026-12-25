@@ -24,6 +24,10 @@ Run the automated CTest unit-test suite (`ctest --test-dir build --output-on-fai
 - On battery, sign out and in: the app must start, and must keep running when AC power is unplugged.
 - Uninstall, wait a few seconds before closing the final message, and confirm the install folder is gone.
 
+## Window Pinning
+- Tap 4 times on a normal window: it stays above others and a rising tone plays. Repeat: it is released and a falling tone plays.
+- Tap 4 times on the desktop: nothing is pinned and a low double tone plays.
+
 ## Tray & Shutdown
 - Right-click the tray icon and select `Exit`.
 - Confirm the tray icon is removed, `WH_KEYBOARD_LL` is unhooked, and the process exits cleanly with no orphan instances.

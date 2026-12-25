@@ -33,6 +33,9 @@ void SendMediaKey(WORD vk);
 // ─────────────────────────────────────────────
 void PlayMicSound(bool muted);
 
+enum class PinResult { Pinned, Unpinned, Failed };
+void PlayPinSound(PinResult result);
+
 // ─────────────────────────────────────────────
 //  Harici mikrofon durumu izleme (Event-driven)
 //  Donanım kulaklık düğmesi veya Windows ayarlarından
