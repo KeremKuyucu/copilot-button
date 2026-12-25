@@ -208,15 +208,46 @@ void KeyHookLogic::ResetOnUninstall() {
     }
 }
 
+void KeyHookLogic::ResetOnDesktopSwitch() {
+    if (m_host.killTimer) {
+        m_host.killTimer(HookTimer::Hold);
+        m_host.killTimer(HookTimer::MultiPress);
+        m_host.killTimer(HookTimer::WinPass);
+    }
+
+    m_isKeyDown              = false;
+    m_holdTriggered          = false;
+    m_tapCount               = 0;
+    m_copState               = CopState::Idle;
+    m_shiftSuppressed        = false;
+    m_lshiftPassedDown       = false;
+    m_copSawWin              = false;
+    m_copSawShift            = false;
+    m_swallowTrailingWinUp   = false;
+    m_swallowTrailingShiftUp = false;
+
+    if (m_pttActive) {
+        m_pttActive = false;
+        if (m_host.onPttChanged) {
+            m_host.onPttChanged(false, false);
+        }
+    }
+}
+
 bool KeyHookLogic::HandleWinKey(const KeyEvent& ev, ULONGLONG nowMs) {
     if (ev.isDown) {
+        const bool isRepeat = (nowMs - m_lastWinDownMs) < WIN_REPEAT_GAP_MS;
+        m_lastWinDownMs = nowMs;
+
         if (m_copState == CopState::Copilot) {
             m_copSawWin = true;
             return true;
         }
-        if (m_copState == CopState::Passed || m_copState == CopState::Waiting) {
+        if (m_copState == CopState::Waiting ||
+            (m_copState == CopState::Passed && isRepeat)) {
             return true;
         }
+        // Passed + uzun ara: önceki LWin-up kaçırılmış (ör. Win+L); yeni basış olarak işle.
 
         if (m_swallowTrailingWinUp) {
             if (nowMs < m_copilotJustReleased) {

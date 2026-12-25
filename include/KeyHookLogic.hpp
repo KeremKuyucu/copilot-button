@@ -50,6 +50,7 @@ public:
     static constexpr ULONG_PTR MAGIC_INJECTED_TAG  = 0xC0F1107;  // Öz-enjeksiyon imzası
     static constexpr DWORD     WIN_PASS_DELAY_MS   = 25;
     static constexpr ULONGLONG TRAILING_RELEASE_MS = 80;
+    static constexpr ULONGLONG WIN_REPEAT_GAP_MS   = 1500;       // Bundan uzun aradan sonraki LWin-down otomatik tekrar olamaz
 
     enum class CopState { Idle, Waiting, Copilot, Passed };
 
@@ -63,6 +64,8 @@ public:
     void OnHoldTimer();
     void OnMultiPressTimer();
     void ResetOnUninstall();
+    // Masaüstü değişiminde (kilit ekranı, UAC) tuş bırakma olayları hook'a ulaşmaz; durumu temizler.
+    void ResetOnDesktopSwitch();
 
     static bool IsOurInjectedKey(const KeyEvent& ev);
     static bool IsCopilotKey(const KeyEvent& ev);
@@ -100,4 +103,5 @@ private:
     bool      m_swallowTrailingWinUp   = false;
     bool      m_swallowTrailingShiftUp = false;
     ULONGLONG m_copilotJustReleased    = 0;
+    ULONGLONG m_lastWinDownMs          = 0;
 };
