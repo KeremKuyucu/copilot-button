@@ -23,6 +23,14 @@ Run `CopilotButton.exe`. By default, it moves itself to `%LOCALAPPDATA%\CopilotB
 
 There is no external `config.ini`. Edit the values in `include/Config.hpp` (actions, `customAppPath`, timings, autostart, and sound options) and rebuild.
 
+### Want different settings?
+
+If you'd like to use the app with other settings but don't want to build it yourself, [open an issue](https://github.com/KeremKuyucu/copilot-button/issues/new) and I'll make a build for you. Please include:
+
+- The action for each gesture: 1, 2, 3 and 4 taps, and press-and-hold (see the action list above)
+- The app path, if you want `CustomApp`
+- Any changes to tap/hold timing, autostart or sound effects
+
 ## Building
 
 Requires Windows 10/11 (64-bit) and MSYS2 MinGW-w64 UCRT64 (`g++` 11+, C++20, `windres`, CMake 3.20+, Ninja).
