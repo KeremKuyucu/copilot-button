@@ -737,8 +737,8 @@ Write-Host '  NOTES FOR CLEAN RAW HARDWARE READINGS:' -ForegroundColor Yellow
 Write-Host '  - WH_KEYBOARD_LL hooks run in LIFO order (most recently installed hook sees events first).'
 Write-Host '    If CopilotButton.exe is running, start this probe AFTER CopilotButton.exe (or temporarily'
 Write-Host '    close CopilotButton.exe) to observe unmodified raw hardware keystrokes and latencies.'
-Write-Host '  - Because CopilotButton.exe runs elevated (requireAdministrator), run this PowerShell window'
-Write-Host '    as Administrator if CopilotButton.exe or another elevated window is active (UIPI).'
+Write-Host '  - Run this PowerShell window as Administrator'
+Write-Host '    if an elevated window is active (UIPI).'
 
 if ($copilotProcs.Count -gt 0) {
     Write-Host ''

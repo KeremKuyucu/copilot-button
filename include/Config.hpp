@@ -50,7 +50,6 @@ struct Config {
     DWORD        doubleTapMs        = 250;
     DWORD        holdMs             = 250;
 
-    // Sistem ve ses davranışları
-    bool         autoStart          = true;   // Taşınabilir mod dışında Windows başlangıcında otomatik çalışır
+    // Ses davranışları
     bool         soundFxEnabled     = true;   // Mikrofon ve pencere sabitleme ses efektleri
 };

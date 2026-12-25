@@ -129,6 +129,65 @@ jobs:
           }
           Write-Host "Clean-environment CLI smoke test passed (--version exited 0)."
 
+      - name: Ensure Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe")) {
+            choco install innosetup --no-progress -y
+            if ($LASTEXITCODE -ne 0) { throw "Inno Setup installation failed." }
+          }
+
+      - name: Build Installer
+        shell: pwsh
+        run: ./scripts/build-installer.ps1
+
+      - name: Installer Smoke Test (upgrade from 4.0.0, then uninstall)
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $legacyDir = "$env:LOCALAPPDATA\CopilotButton"
+          $legacyKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\CopilotButton"
+          $runKey    = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+          $app       = "$env:LOCALAPPDATA\Programs\CopilotButton"
+          function Test-LegacyTask { schtasks.exe /query /tn CopilotButton 2>&1 | Out-Null; $LASTEXITCODE -eq 0 }
+          function Assert($ok, $what) { if (-not $ok) { throw "FAILED: $what" }; Write-Host "OK: $what" }
+
+          # Fake a 4.0.0 install
+          New-Item -ItemType Directory -Force $legacyDir | Out-Null
+          Copy-Item CopilotButton.exe $legacyDir
+          New-Item -Force $legacyKey | Out-Null
+          schtasks.exe /create /tn CopilotButton /tr "`"$legacyDir\CopilotButton.exe`"" /sc onlogon /rl highest /f | Out-Null
+          Assert (Test-LegacyTask) "legacy task created"
+
+          $p = Start-Process .\CopilotButtonSetup.exe -PassThru -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /LOG=setup.log"
+          if (-not $p.WaitForExit(120000)) { Get-Content setup.log; throw "Setup timed out" }
+          if ($p.ExitCode -ne 0) { Get-Content setup.log; throw "Setup exited with $($p.ExitCode)" }
+
+          Assert (Test-Path "$app\CopilotButton.exe") "engine installed"
+          Assert ((Get-ItemProperty $runKey).CopilotButton -eq "`"$app\CopilotButton.exe`"") "autostart registered"
+          Assert (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Copilot Button.lnk") "shortcut created"
+          Assert (-not (Test-Path $legacyDir)) "legacy folder removed"
+          Assert (-not (Test-Path $legacyKey)) "legacy uninstall entry removed"
+          Assert (-not (Test-LegacyTask)) "legacy task removed"
+          Assert (Test-Path CopilotButtonSetup.exe) "setup file left in place"
+          Start-Sleep 2
+          Write-Host "Engine running after setup: $([bool](Get-Process CopilotButton -ErrorAction SilentlyContinue))"
+
+          Start-Process "$app\unins000.exe" -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES"
+          for ($i = 0; $i -lt 60 -and (Test-Path $app); $i++) { Start-Sleep -Milliseconds 500 }
+          Assert (-not (Test-Path $app)) "install folder removed"
+          Assert (-not (Get-ItemProperty $runKey).CopilotButton) "autostart removed"
+          Assert (-not (Get-Process CopilotButton -ErrorAction SilentlyContinue)) "engine stopped"
+          exit 0  # Yoksa schtasks çıkış kodu adımı başarısız gösterir
+
+      - name: Upload Unsigned Installer (for manual testing)
+        if: ${{ !inputs.upload_artifact }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: copilot-button-setup-unsigned
+          path: CopilotButtonSetup.exe
+          retention-days: 7
+
       - name: Upload Unsigned Binary Artifact
         if: ${{ inputs.upload_artifact }}
         uses: actions/upload-artifact@v4

@@ -9,11 +9,11 @@
 
   <description>Copilot Button</description>
 
-  <!-- requireAdministrator: UIPI bypass + anti-cheat hook -->
+  <!-- asInvoker: yönetici olarak çalışan pencereler öndeyken hook tuşları göremez -->
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>
       <requestedPrivileges>
-        <requestedExecutionLevel level="requireAdministrator" uiAccess="false"/>
+        <requestedExecutionLevel level="asInvoker" uiAccess="false"/>
       </requestedPrivileges>
     </security>
   </trustInfo>

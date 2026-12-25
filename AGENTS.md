@@ -12,11 +12,11 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
-`scripts\build.bat` is the direct build without tests. Manual checks are in `docs/TESTING.md`.
+`scripts\build.bat` is the direct build without tests; it also builds `CopilotButtonSetup.exe` when Inno Setup is installed. Manual checks are in `docs/TESTING.md`.
 
 ## Gotchas
 
-- **Always run local builds with `--portable`.** Otherwise the app kills running instances, installs itself to `%ProgramFiles%\CopilotButton\`, changes Task Scheduler/Registry/Start Menu, and deletes the original `.exe`.
+- The engine (`CopilotButton.exe`) must never install, register or delete anything; that belongs in `installer/CopilotButton.iss`. Running the installer locally replaces the user's installed app, so ask first.
 - `scripts\release.bat X.Y.Z` commits, tags **and pushes**, which triggers a public release. Never run it unless asked.
 - A new `.cpp` must be added to both `CMakeLists.txt` and `scripts/build.bat` (CI checks this).
 - All settings live in `include/Config.hpp`; do not add an external config file.
@@ -24,7 +24,7 @@ ctest --test-dir build --output-on-failure
 - Tag every `SendInput` in `KeyHook.cpp` with `MAGIC_INJECTED_TAG`, and never block or sleep in `LowLevelProc`; Windows silently removes slow hooks.
 - `IsCopilotKey()` must reject `VK_PACKET`: Unicode `'n'` has the same scan code as the Copilot key.
 - Core Audio callbacks run on other threads; reach the UI only through `PostMessageW`.
-- The app runs elevated. Only register the logon task for the admin-writable install directory, call system tools by full path, and allowlist any window message expected from Explorer in `src/main.cpp`.
+- The app runs without administrator rights (`asInvoker`), so keys pressed in elevated windows never reach the hook. Do not add features that need elevation.
 
 ## Conventions
 

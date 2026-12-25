@@ -1,12 +1,12 @@
 // main.cpp – Copilot Button (Hafif, tek parça sistem tepsisi ve klavye denetleyicisi)
 // Konsol penceresi açılmaz (-mwindows / SUBSYSTEM:WINDOWS)
-// requireAdministrator yetkisi app.manifest ile sağlanır.
+// Normal kullanıcı yetkisiyle çalışır; kurulum ve otomatik başlatma installer/ içindedir.
 
 #include <windows.h>
 #include <objbase.h>
 #include <string>
-#include <tlhelp32.h>
 #include <shellapi.h>
+#include <shobjidl.h>
 
 #include "Config.hpp"
 #include "KeyHook.hpp"
@@ -14,7 +14,6 @@
 #include "Actions.hpp"
 #include "MicOverlay.hpp"
 #include "Tray.hpp"
-#include "AppRegister.hpp"
 
 // ─────────────────────────────────────────────
 //  Özel mesajlar (Thread-safe dahili bildirimler)
@@ -23,7 +22,8 @@ static constexpr UINT WM_USER_MIC_STATE_CHANGED    = WM_USER + 101;
 static constexpr UINT WM_USER_AUDIO_DEVICE_CHANGED = WM_USER + 105;
 
 static const wchar_t* APP_WND_CLASS   = L"CopilotButtonHost";
-static const wchar_t* APP_MUTEX_NAME  = L"Global\\CopilotButton_SingleInstance_Mutex";
+static const wchar_t* APP_MUTEX_NAME  = L"Local\\CopilotButton_SingleInstance_Mutex";
+static const wchar_t* APP_ID          = L"KeremKuyucu.CopilotButton";
 
 static Config          g_cfg;
 static MicOverlay*     g_pMicOverlay     = nullptr;
@@ -31,7 +31,6 @@ static KeyHook*        g_pHook           = nullptr;
 static TrayManager*    g_pTray           = nullptr;
 static UINT            g_uTaskbarRestart = 0;
 static HANDLE          g_hAppMutex       = nullptr;
-static bool            g_isPortable      = false;
 
 static LRESULT CALLBACK HostWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     if (msg == g_uTaskbarRestart) {
@@ -85,37 +84,25 @@ static LRESULT CALLBACK HostWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
     return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
-// ─────────────────────────────────────────────
-//  Eski veya askıda kalan CopilotButton örneklerini sonlandır
-// ─────────────────────────────────────────────
-static void TerminateOldInstances() {
-    DWORD currentPid = GetCurrentProcessId();
-    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (snap == INVALID_HANDLE_VALUE) return;
+// Komut satırı bayrağı denetimi (büyük/küçük harf duyarsız, tam argüman eşleşmesi)
+static bool HasCommandLineFlag(const wchar_t* flag) {
+    int argc = 0;
+    LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    if (!argv) return false;
 
-    PROCESSENTRY32W entry = {};
-    entry.dwSize = sizeof(entry);
-
-    if (Process32FirstW(snap, &entry)) {
-        do {
-            if (_wcsicmp(entry.szExeFile, L"CopilotButton.exe") == 0 &&
-                entry.th32ProcessID != currentPid) {
-                HANDLE hProc = OpenProcess(PROCESS_TERMINATE, FALSE, entry.th32ProcessID);
-                if (hProc) {
-                    TerminateProcess(hProc, 0);
-                    CloseHandle(hProc);
-                }
-            }
-        } while (Process32NextW(snap, &entry));
+    bool found = false;
+    for (int i = 1; i < argc && !found; ++i) {
+        found = (_wcsicmp(argv[i], flag) == 0);
     }
-    CloseHandle(snap);
+    LocalFree(argv);
+    return found;
 }
 
+// Pencere denetimi, farklı mutex adı kullanan ve yönetici olarak çalışan 4.0.0'ı da yakalar.
 static bool EnsureSingleInstance() {
-    TerminateOldInstances();
-    Sleep(50);
     g_hAppMutex = CreateMutexW(nullptr, TRUE, APP_MUTEX_NAME);
-    return (GetLastError() != ERROR_ALREADY_EXISTS);
+    if (!g_hAppMutex || GetLastError() == ERROR_ALREADY_EXISTS) return false;
+    return FindWindowW(APP_WND_CLASS, nullptr) == nullptr;
 }
 
 // ─────────────────────────────────────────────
@@ -126,36 +113,11 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int) {
         return 0;
     }
 
-    // ── Kaldırma (Uninstall) argümanı denetimi ────────────────────────
-    if (HasCommandLineFlag(L"--uninstall") || HasCommandLineFlag(L"/uninstall")) {
-        bool silent = (HasCommandLineFlag(L"--silent") ||
-                       HasCommandLineFlag(L"/silent")  ||
-                       HasCommandLineFlag(L"/quiet")   ||
-                       HasCommandLineFlag(L"/qn")      ||
-                       HasCommandLineFlag(L"/S"));
-        UninstallApp(silent);
-        return 0;
-    }
-
-    g_isPortable = IsPortableMode();
-
-    // ── Taşınabilir modda değilse %ProgramFiles%\CopilotButton klasörüne taşı ──
-    if (!g_isPortable) {
-        if (CheckAndPerformSelfRelocate()) {
-            return 0;
-        }
-    }
-
     if (!EnsureSingleInstance()) return 0;
 
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
 
-    // ── Windows'a tanıt (AUMID + Başlat Menüsü Kısayolu + Ayarlar Listesi) ─
-    // Taşıma başarısız olduysa kullanıcı tarafından yazılabilir bir yol kaydedilmez.
-    const bool isInstalled = !g_isPortable && IsRunningFromInstallDir();
-    if (isInstalled) {
-        RegisterAppWithWindows();
-    }
+    SetCurrentProcessExplicitAppUserModelID(APP_ID);
 
     g_uTaskbarRestart = RegisterWindowMessageW(L"TaskbarCreated");
 
@@ -170,34 +132,6 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int) {
     HWND hWnd = CreateWindowExW(0, APP_WND_CLASS, APP_WND_CLASS,
                                 WS_POPUP, 0, 0, 0, 0,
                                 nullptr, nullptr, hInst, nullptr);
-
-    // ── UIPI (User Interface Privilege Isolation) Filtreleri ──────────
-    // CopilotButton requireAdministrator ile çalıştığı için, Medium Integrity
-    // düzeyindeki explorer.exe tarafından gönderilen tepsi simgesi ve görev
-    // çubuğu yeniden başlatma mesajları varsayılan olarak Windows tarafından
-    // engellenir. Tepsi simgesinin sorunsuz çalışması için mesajlara izin verilir:
-    ChangeWindowMessageFilter(WM_CLOSE, MSGFLT_ADD);
-    ChangeWindowMessageFilter(WM_USER_TRAY_ICON, MSGFLT_ADD);
-    ChangeWindowMessageFilter(WM_COMMAND, MSGFLT_ADD);
-    if (g_uTaskbarRestart != 0) {
-        ChangeWindowMessageFilter(g_uTaskbarRestart, MSGFLT_ADD);
-    }
-
-    if (hWnd) {
-        ChangeWindowMessageFilterEx(hWnd, WM_CLOSE, MSGFLT_ALLOW, nullptr);
-        ChangeWindowMessageFilterEx(hWnd, WM_USER_TRAY_ICON, MSGFLT_ALLOW, nullptr);
-        ChangeWindowMessageFilterEx(hWnd, WM_COMMAND, MSGFLT_ALLOW, nullptr);
-        if (g_uTaskbarRestart != 0) {
-            ChangeWindowMessageFilterEx(hWnd, g_uTaskbarRestart, MSGFLT_ALLOW, nullptr);
-        }
-    }
-
-    // ── Sabit yapılandırma (include/Config.hpp) ───────────────────────
-    if (isInstalled) {
-        CleanupOldSourceIfRequested(hWnd);
-        RemoveLegacyInstall();
-        SetAutoStartRegistry(g_cfg.autoStart);
-    }
 
     // ── Kalıcı Mikrofon Rozeti ────────────────────────────────────────
     MicOverlay micOverlay;

@@ -13,15 +13,16 @@ A small Windows utility I built for myself to remap my laptop's Copilot key (`LW
 
 ## Usage
 
-Run `CopilotButton.exe`. By default, it moves itself to `%ProgramFiles%\CopilotButton\`, registers with Windows (including startup), and runs in the system tray.
+Download and run `CopilotButtonSetup.exe`. It installs to `%LOCALAPPDATA%\Programs\CopilotButton\` for the current user, optionally starts the app when you sign in, and does not need administrator rights. When upgrading from 4.0.0 or older, Windows may ask for permission once to remove the old elevated startup task.
 
-- **Portable mode:** Run with `--portable` or place an empty `portable.flag` file next to the executable to run from the current folder without registry/startup entries.
-- **Version check:** Run `CopilotButton.exe --version` to exit immediately with code `0` without relocating or starting the tray UI.
-- **Uninstall:** Remove from **Windows Settings > Installed apps** or run `CopilotButton.exe --uninstall --silent`.
+- **Portable:** Run `CopilotButton.exe` directly from any folder. It never installs or registers anything.
+- **Administrator windows:** Windows hides key presses from normal apps while an elevated window (Task Manager, an admin terminal, some games) has focus, so the Copilot key is not intercepted there.
+- **Version check:** Run `CopilotButton.exe --version` to exit immediately with code `0` without starting the tray UI.
+- **Uninstall:** Remove from **Windows Settings > Installed apps**.
 
 ## Configuration
 
-There is no external `config.ini`. Edit the values in `include/Config.hpp` (actions, `customAppPath`, timings, autostart, and sound options) and rebuild.
+There is no external `config.ini`. Edit the values in `include/Config.hpp` (actions, `customAppPath`, timings, and sound options) and rebuild.
 
 ## Building
 
@@ -31,6 +32,8 @@ Requires Windows 10/11 (64-bit) and MSYS2 MinGW-w64 UCRT64 (`g++` 11+, C++20, `w
 ```cmd
 scripts\build.bat
 ```
+
+This also creates `CopilotButtonSetup.exe` if [Inno Setup](https://jrsoftware.org/isinfo.php) 6.3+ is installed.
 
 **CMake + Ninja (MSYS2 UCRT64) & Unit Tests:**
 ```bash
