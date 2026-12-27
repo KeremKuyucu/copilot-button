@@ -261,13 +261,12 @@ jobs:
           $distDir = "${{ github.workspace }}\dist"
           New-Item -ItemType Directory -Path $distDir -Force | Out-Null
 
-          $lines = foreach ($name in "CopilotButtonSetup.exe", "CopilotButton.exe") {
-            Copy-Item "${{ github.workspace }}\$name" -Destination $distDir
-            $hash = (Get-FileHash -Path "$distDir\$name" -Algorithm SHA256).Hash.ToLowerInvariant()
-            "$hash  $name"
-          }
-          [IO.File]::WriteAllText("$distDir\SHA256SUMS.txt", ($lines -join "`n") + "`n", [Text.UTF8Encoding]::new($false))
-          Write-Host "Generated checksums:`n$($lines -join "`n")"
+          # Yalnızca kurulum yayınlanır; CopilotButton.exe onun içinde gelir
+          $name = "CopilotButtonSetup.exe"
+          Copy-Item "${{ github.workspace }}\$name" -Destination $distDir
+          $line = "$((Get-FileHash -Path "$distDir\$name" -Algorithm SHA256).Hash.ToLowerInvariant())  $name"
+          [IO.File]::WriteAllText("$distDir\SHA256SUMS.txt", "$line`n", [Text.UTF8Encoding]::new($false))
+          Write-Host "Generated checksum: $line"
 
       # ── Upload Artifacts ──────────────────────────────────
       - name: Upload Build Artifacts
@@ -289,7 +288,6 @@ jobs:
           body_path: ${{ hashFiles(format('.github/releases/RELEASE_{0}.md', steps.ver.outputs.version)) != '' && format('.github/releases/RELEASE_{0}.md', steps.ver.outputs.version) || '' }}
           files: |
             dist/CopilotButtonSetup.exe
-            dist/CopilotButton.exe
             dist/SHA256SUMS.txt
           draft: false
           prerelease: false

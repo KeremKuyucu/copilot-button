@@ -15,7 +15,6 @@ A small Windows utility I built for myself to remap my laptop's Copilot key (`LW
 
 Download and run `CopilotButtonSetup.exe`. It installs to `%LOCALAPPDATA%\Programs\CopilotButton\` for the current user, optionally starts the app when you sign in, and does not need administrator rights. When upgrading from 4.0.0 or older, Windows may ask for permission once to remove the old elevated startup task.
 
-- **Portable:** Run `CopilotButton.exe` directly from any folder. It never installs or registers anything.
 - **Administrator windows:** Windows hides key presses from normal apps while an elevated window (Task Manager, an admin terminal, some games) has focus, so the Copilot key is not intercepted there.
 - **Version check:** Run `CopilotButton.exe --version` to exit immediately with code `0` without starting the tray UI.
 - **Uninstall:** Remove from **Windows Settings > Installed apps**.
