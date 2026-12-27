@@ -17,6 +17,10 @@
 #  define WM_DPICHANGED 0x02E0
 #endif
 
+#ifndef WDA_EXCLUDEFROMCAPTURE
+#  define WDA_EXCLUDEFROMCAPTURE 0x00000011
+#endif
+
 static const wchar_t* OVERLAY_CLASS_NAME = L"CopilotMicOverlayClass";
 
 static UINT GetEffectiveDpi(HWND hwnd) {
@@ -81,6 +85,11 @@ bool MicOverlay::Create() {
 
     // Saydamlık ayarı (240/255)
     SetLayeredWindowAttributes(m_hwnd, 0, 240, LWA_ALPHA);
+
+    // Rozet yalnızca kullanıcıya görünür; ekran paylaşımına ve kayda girmez (Windows 10 2004+)
+    if (m_hideFromCapture) {
+        SetWindowDisplayAffinity(m_hwnd, WDA_EXCLUDEFROMCAPTURE);
+    }
 
     UpdateLayout();
     return true;

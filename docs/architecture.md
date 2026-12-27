@@ -14,11 +14,11 @@ Copilot Button is a single-binary Windows desktop utility running with normal us
 | --- | --- | --- |
 | **Entry & Lifecycle Host** | [src/main.cpp](../src/main.cpp) | `--version` handling, single-instance check, COM STA initialization, hidden host window (`CopilotButtonHost` / `HostWndProc`), and main `GetMessageW` pump. |
 | **Static Configuration** | [include/Config.hpp](../include/Config.hpp) | `Action` enum and `Config` struct defining tap/hold actions, timing thresholds (`doubleTapMs = 250`, `holdMs = 250`), and audio FX. |
-| **KeyHook State Machine** | [include/KeyHookLogic.hpp](../include/KeyHookLogic.hpp), [src/KeyHookLogic.cpp](../src/KeyHookLogic.cpp) | Pure, Win32-free Scenario A Copilot key state machine (`CopState`, zero-delay `LShift`, `VK_PACKET` guard, atomic early-flush, stuck-modifier recovery, multi-tap counting, hold/PTT state). |
-| **Keyboard Hook Adapter** | [include/KeyHook.hpp](../include/KeyHook.hpp), [src/KeyHook.cpp](../src/KeyHook.cpp) | Global `WH_KEYBOARD_LL` adapter translating hook/timer events to `KeyHookLogic`, injecting `MAGIC_INJECTED_TAG` `SendInput` batches (`BuildKeyboardInput` / `SendSyntheticKeys`), and notifying `PttStateCallback`. |
-| **Action Dispatcher** | [include/Actions.hpp](../include/Actions.hpp), [src/Actions.cpp](../src/Actions.cpp) | Maps resolved `Action` values to Core Audio mute/deafen calls, `SendInput` media keys, `LockWorkStation()`, always-on-top window pinning, or `ShellExecuteW` app launches, and applies PTT state (`HandlePttStateChanged`). |
-| **Audio Subsystem** | [include/Audio.hpp](../include/Audio.hpp), [src/Audio.cpp](../src/Audio.cpp) | Core Audio COM (`IMMDeviceEnumerator`, `IAudioEndpointVolume`) for capture/render mute state, `PlaySoundW` feedback FX, event-driven `IAudioEndpointVolumeCallback` / `IMMNotificationClient` listeners, and `SendMediaKey()` (`SendInput`). |
-| **Persistent Mic Badge** | [include/MicOverlay.hpp](../include/MicOverlay.hpp), [src/MicOverlay.cpp](../src/MicOverlay.cpp) | Click-through (`WS_EX_TRANSPARENT`), DPI-aware topmost pill (`CopilotMicOverlayClass`) displaying `MICROPHONE MUTED` whenever the default capture endpoint is muted. |
+| **KeyHook State Machine** | [include/KeyHookLogic.hpp](../include/KeyHookLogic.hpp), [src/KeyHookLogic.cpp](../src/KeyHookLogic.cpp) | Pure, Win32-free Scenario A Copilot key state machine (`CopState`, zero-delay `LShift`, `VK_PACKET` guard, atomic early-flush, stuck-modifier recovery, multi-tap counting with immediate dispatch, hold/PTT state). |
+| **Keyboard Hook Adapter** | [include/KeyHook.hpp](../include/KeyHook.hpp), [src/KeyHook.cpp](../src/KeyHook.cpp) | Owns the hook thread. Global `WH_KEYBOARD_LL` adapter translating hook/timer events to `KeyHookLogic`, injecting `MAGIC_INJECTED_TAG` `SendInput` batches (`BuildKeyboardInput` / `SendSyntheticKeys`), renewing the hook, and notifying `ActionCallback` / `PttStateCallback`. |
+| **Action Dispatcher** | [include/Actions.hpp](../include/Actions.hpp), [src/Actions.cpp](../src/Actions.cpp) | Maps resolved `Action` values to Core Audio mute/deafen calls, `SendInput` media keys, `LockWorkStation()`, always-on-top window pinning, or `ShellExecuteW` app launches (an error tone plays if the launch fails), and applies PTT state (`HandlePttStateChanged`). |
+| **Audio Subsystem** | [include/Audio.hpp](../include/Audio.hpp), [src/Audio.cpp](../src/Audio.cpp) | Core Audio COM (`IMMDeviceEnumerator`, `IAudioEndpointVolume`) for capture/render mute state, treating the default and default communications microphones as one (muted only when both are), `PlaySoundW` feedback FX, event-driven `IAudioEndpointVolumeCallback` / `IMMNotificationClient` listeners, and `SendMediaKey()` (`SendInput`). |
+| **Persistent Mic Badge** | [include/MicOverlay.hpp](../include/MicOverlay.hpp), [src/MicOverlay.cpp](../src/MicOverlay.cpp) | Click-through (`WS_EX_TRANSPARENT`), DPI-aware topmost pill (`CopilotMicOverlayClass`) displaying `MICROPHONE MUTED` whenever the default microphones are muted. Excluded from screen capture (`WDA_EXCLUDEFROMCAPTURE`) unless `hideBadgeFromCapture` is off. |
 | **System Tray** | [include/Tray.hpp](../include/Tray.hpp), [src/Tray.cpp](../src/Tray.cpp) | `Shell_NotifyIconW` (`NOTIFYICON_VERSION_4`) tray icon with `TaskbarCreated` recovery and right-click Exit context menu. |
 | **Installer** | [installer/CopilotButton.iss](../installer/CopilotButton.iss), [scripts/build-installer.ps1](../scripts/build-installer.ps1) | Inno Setup script producing `CopilotButtonSetup.exe`: per-user install, optional `HKCU\...\Run` autostart, Start Menu shortcut with AUMID, uninstall, and cleanup of 4.0.0 and older installs. |
 | **Manifest & Resources** | [resources/app.manifest](../resources/app.manifest), [resources/app.rc](../resources/app.rc) | Embeds `asInvoker`, Per-Monitor V2 DPI awareness, Windows 10/11 compatibility GUID, and application icon (`IDI_APP_ICON = 101`). |
@@ -28,19 +28,23 @@ Copilot Button is a single-binary Windows desktop utility running with normal us
 
 ```mermaid
 flowchart LR
+    subgraph HookT["Hook Thread (Win32 Message Loop)"]
+        Hook["KeyHook + KeyHookLogic\nWH_KEYBOARD_LL + 3 Win32 Timers"]
+    end
+
     subgraph UI["Main Thread (COM STA + Win32 Message Loop)"]
         Host["HostWndProc\n(CopilotButtonHost)"]
-        Hook["KeyHook + KeyHookLogic\nWH_KEYBOARD_LL + 3 Win32 Timers"]
         Act["Actions::DispatchAction\nHandlePttStateChanged"]
         MicUI["MicOverlay\n(CopilotMicOverlayClass)"]
         Tray["TrayManager\n(Shell_NotifyIconW)"]
 
-        Hook -->|"ActionCallback"| Act
-        Hook -->|"PttStateCallback"| Act
-        Hook -->|"PttStateCallback (not silent)"| Host
-        Host -->|"WM_USER_MIC_STATE_CHANGED"| MicUI
+        Host -->|"WM_USER_ACTION\nWM_USER_PTT_CHANGED"| Act
+        Host -->|"UpdateMicBadge"| MicUI
         Host -->|"WM_USER_TRAY_ICON\nTaskbarCreated"| Tray
     end
+
+    Hook -->|"PostMessage\nWM_USER_ACTION\nWM_USER_PTT_CHANGED"| Host
+    Host -->|"RequestRenew (resume)"| Hook
 
     subgraph CoreAudio["Core Audio RPC Threads"]
         EPV["MicEndpointCallback\n(IAudioEndpointVolumeCallback)"]
@@ -71,11 +75,12 @@ flowchart LR
 
 ### Threads & Concurrency Boundaries
 
-All Win32 window state, GDI rendering, and `KeyHook` state machine variables are strictly single-threaded on the **Main UI STA Thread**. Background threads never mutate UI objects directly; they communicate via `PostMessageW` to `HostWndProc`.
+Win32 window state, GDI rendering, actions and audio control stay on the **Main UI STA Thread**. The keyboard hook, its timers and the `KeyHookLogic` state stay on the **Hook Thread**, so a slow action (`ShellExecuteW`, Core Audio, the tray retry loop) can neither delay typing nor make Windows drop the hook. Other threads never touch UI objects directly; they communicate via `PostMessageW` to `HostWndProc`.
 
 | Thread | Apartment / Loop | Responsibilities & Synchronization |
 | --- | --- | --- |
-| **Main UI Thread** | COM STA (`COINIT_APARTMENTTHREADED \| COINIT_DISABLE_OLE1DDE`), `GetMessageW` pump | Runs `HostWndProc`, `KeyHook::LowLevelProc` and its 3 Win32 timers, `TrayManager`, and `MicOverlay`. |
+| **Main UI Thread** | COM STA (`COINIT_APARTMENTTHREADED \| COINIT_DISABLE_OLE1DDE`), `GetMessageW` pump | Runs `HostWndProc`, `DispatchAction`, `HandlePttStateChanged`, `TrayManager`, and `MicOverlay`. |
+| **Hook Thread** | No COM, `GetMessageW` pump, message-only timer window | Runs `KeyHook::LowLevelProc`, its 3 Win32 timers and the desktop switch listener. Started by `KeyHook::Install()`, which waits for the hook to be set; joined by `KeyHook::Uninstall()`, after which the main thread re-mutes the microphone if Push-to-Talk was active. |
 | **Core Audio Callback Threads** | OS-managed RPC / MMDevApi threads | `MicEndpointCallback::OnNotify` posts `WM_USER_MIC_STATE_CHANGED`; `MicDeviceNotificationClient::OnDefaultDeviceChanged` / `OnDeviceStateChanged` posts `WM_USER_AUDIO_DEVICE_CHANGED` (which re-attaches `IAudioEndpointVolume` on the main thread via `RefreshMicNotification()`). |
 
 ### Internal `HostWndProc` Message Map (`src/main.cpp`)
@@ -83,8 +88,11 @@ All Win32 window state, GDI rendering, and `KeyHook` state machine variables are
 | Message | Value | Producer | Handler Action |
 | --- | --- | --- | --- |
 | `WM_USER_TRAY_ICON` | `WM_USER + 100` | Windows Shell (`NOTIFYICON_VERSION_4`) | Opens tray context menu on right-click / `WM_CONTEXTMENU`. |
-| `WM_USER_MIC_STATE_CHANGED` | `WM_USER + 101` | Core Audio callback, `KeyHook` PTT, `ActionCallback` | Updates `MicOverlay::SetMuted(wParam != 0)`. |
-| `WM_USER_AUDIO_DEVICE_CHANGED` | `WM_USER + 105` | `MicDeviceNotificationClient` | Calls `RefreshMicNotification()` to re-bind default capture endpoint and refreshes `MicOverlay`. |
+| `WM_USER_MIC_STATE_CHANGED` | `WM_USER + 101` | Core Audio callback | Re-reads `GetMicMuteState()` and updates `MicOverlay`. |
+| `WM_USER_ACTION` | `WM_USER + 102` | `ActionCallback` (hook thread) | Runs `DispatchAction((Action)wParam)` and updates `MicOverlay`. |
+| `WM_USER_PTT_CHANGED` | `WM_USER + 103` | `PttStateCallback` (hook thread) | Opens or mutes the microphone (`wParam` = active) and updates `MicOverlay`. |
+| `WM_USER_AUDIO_DEVICE_CHANGED` | `WM_USER + 105` | `MicDeviceNotificationClient` | Calls `RefreshMicNotification()` to re-bind the default capture endpoints and refreshes `MicOverlay`. |
+| `WM_POWERBROADCAST` | System | `RegisterSuspendResumeNotification` | On `PBT_APMRESUMEAUTOMATIC`, calls `KeyHook::RequestRenew()`. |
 | `g_uTaskbarRestart` | `RegisterWindowMessageW(L"TaskbarCreated")` | `explorer.exe` restart | Reinstalls tray icon (`TrayManager::Reinstall`). |
 
 ---
@@ -106,12 +114,12 @@ If a hook simply waits for `F23` to arrive before swallowing it, Windows has alr
 
 ### Timers Owned by `KeyHook`
 
-All three timers are bound to the hidden host window `m_msgWnd` on the main STA thread via `HookTimer` and cleaned up in `KeyHook::Uninstall()` (`KeyHookLogic::ResetOnUninstall()`):
+All three timers are bound to the message-only window `m_timerWnd` on the hook thread via `HookTimer` and end with that window in `KeyHook::Uninstall()`. `KillTimer` does not remove a `WM_TIMER` that is already queued, so every timer handler ignores a call that no longer matches the key state:
 
 | Timer ID | Constant | Duration | Callback | Purpose |
 | --- | --- | --- | --- | --- |
 | `1` | `TIMER_ID_HOLD` (`HookTimer::Hold`) | `m_cfg.holdMs` (250 ms) | `OnHoldTimer` | Fires while Copilot key stays held; triggers `Action::PushToTalk` (via `onPttChanged(true, false)`) or `m_cfg.holdAction` (`CustomApp`). |
-| `2` | `TIMER_ID_MULTIPRESS` (`HookTimer::MultiPress`) | `m_cfg.doubleTapMs` (250 ms) | `OnMultiPressTimer` | Collects consecutive short taps (`m_tapCount` = 1..4) and dispatches `action1`..`action4` when the inter-tap window expires. |
+| `2` | `TIMER_ID_MULTIPRESS` (`HookTimer::MultiPress`) | `m_cfg.doubleTapMs` (250 ms) | `OnMultiPressTimer` | Collects consecutive short taps (`m_tapCount` = 1..4) and dispatches `action1`..`action4` when the inter-tap window expires, unless the burst was already dispatched. |
 | `3` | `TIMER_ID_WIN_PASS` (`HookTimer::WinPass`) | **25 ms** (fixed) | `OnWinPassTimer` | Delay window holding back `LWin DOWN` (and any suppressed `LShift`) while waiting for `F23`. On expiry, replays `LWin` (or `LWin+LShift`) and enters `CopState::Passed`. |
 
 ### Anti-Leak Modifier State Machine
@@ -157,8 +165,9 @@ stateDiagram-v2
 5. **Multi-Tap, Hold & PTT Resolution (`OnHoldTimer`, `OnMultiPressTimer`, `ResetOnUninstall`)**:
    - Holding Copilot for `>= holdMs` (250 ms) sets `m_holdTriggered = true` and either triggers `onPttChanged(true, false)` (for `Action::PushToTalk`) or dispatches `m_cfg.holdAction`.
    - Short release (`!m_holdTriggered`) increments `m_tapCount` and starts `MultiPress` (`doubleTapMs = 250`), dispatching `action1`..`action4`.
-   - `KeyHook::Uninstall()` calls `ResetOnUninstall()` to cancel all 3 timers and silently re-mute the mic (`onPttChanged(false, true)`) if PTT was active.
-   - `EVENT_SYSTEM_DESKTOPSWITCH` (lock screen, UAC) calls `ResetOnDesktopSwitch()`, since key-ups on the secure desktop never reach the hook. As a fallback, an `LWin` down in `Passed` more than `WIN_REPEAT_GAP_MS` after the previous one is treated as a new press.
+   - If no longer burst has an action (always true for the 4th tap), the action runs on release without waiting. `MultiPress` still runs, and further taps in the same burst are ignored (`m_tapsDispatched`).
+   - `KeyHook::Uninstall()` calls `ResetOnUninstall()` to cancel all 3 timers and report a silent PTT end (`onPttChanged(false, true)`) if PTT was active; `main.cpp` then re-mutes the microphone.
+   - `EVENT_SYSTEM_DESKTOPSWITCH` (lock screen, UAC) and resume from sleep call `KeyHook::Renew()`. It runs `ResetOnDesktopSwitch()`, since key-ups on the secure desktop never reach the hook, and installs a fresh hook before removing the old one, since Windows drops slow hooks without notice. As a fallback, an `LWin` down in `Passed` more than `WIN_REPEAT_GAP_MS` after the previous one is treated as a new press.
 
 ---
 

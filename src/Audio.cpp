@@ -5,55 +5,78 @@
 #include <mmsystem.h>
 #include <objbase.h>
 #include <cmath>
+#include <string>
 #include <vector>
 
 // ─────────────────────────────────────────────
-//  IAudioEndpointVolume alma yardımcısı
+//  IAudioEndpointVolume alma yardımcıları
+//  Dönen her arayüzü çağıran Release etmelidir.
 // ─────────────────────────────────────────────
-static IAudioEndpointVolume* GetEPV(EDataFlow flow) {
+static std::vector<IAudioEndpointVolume*> GetEPVs(EDataFlow flow, std::initializer_list<ERole> roles) {
+    std::vector<IAudioEndpointVolume*> epvs;
+
     IMMDeviceEnumerator* pEnum = nullptr;
     HRESULT hr = CoCreateInstance(
         __uuidof(MMDeviceEnumerator), nullptr,
         CLSCTX_ALL, __uuidof(IMMDeviceEnumerator),
         reinterpret_cast<void**>(&pEnum));
-    if (FAILED(hr)) return nullptr;
+    if (FAILED(hr)) return epvs;
 
-    IMMDevice* pDevice = nullptr;
-    hr = pEnum->GetDefaultAudioEndpoint(flow, eConsole, &pDevice);
-    if (FAILED(hr) && flow == eCapture) {
-        hr = pEnum->GetDefaultAudioEndpoint(flow, eCommunications, &pDevice);
+    std::vector<std::wstring> seenIds;
+    for (ERole role : roles) {
+        IMMDevice* pDevice = nullptr;
+        if (FAILED(pEnum->GetDefaultAudioEndpoint(flow, role, &pDevice)) || !pDevice) continue;
+
+        // Roller çoğunlukla aynı aygıtı gösterir; aygıt bir kez eklenir
+        bool   seen = false;
+        LPWSTR id   = nullptr;
+        if (SUCCEEDED(pDevice->GetId(&id)) && id) {
+            for (const auto& s : seenIds) seen = seen || (s == id);
+            if (!seen) seenIds.emplace_back(id);
+            CoTaskMemFree(id);
+        }
+
+        IAudioEndpointVolume* pEPV = nullptr;
+        if (!seen && SUCCEEDED(pDevice->Activate(__uuidof(IAudioEndpointVolume),
+                                                 CLSCTX_ALL, nullptr,
+                                                 reinterpret_cast<void**>(&pEPV))) && pEPV) {
+            epvs.push_back(pEPV);
+        }
+        pDevice->Release();
     }
     pEnum->Release();
-    if (FAILED(hr) || !pDevice) return nullptr;
-
-    IAudioEndpointVolume* pEPV = nullptr;
-    hr = pDevice->Activate(__uuidof(IAudioEndpointVolume),
-                           CLSCTX_ALL, nullptr,
-                           reinterpret_cast<void**>(&pEPV));
-    pDevice->Release();
-    return SUCCEEDED(hr) ? pEPV : nullptr;
+    return epvs;
 }
 
-static IAudioEndpointVolume* GetDefaultCaptureEPV() { return GetEPV(eCapture); }
-static IAudioEndpointVolume* GetDefaultRenderEPV()  { return GetEPV(eRender);  }
+static std::vector<IAudioEndpointVolume*> GetDefaultCaptureEPVs() {
+    return GetEPVs(eCapture, { eConsole, eCommunications });
+}
+
+static IAudioEndpointVolume* GetDefaultRenderEPV() {
+    auto epvs = GetEPVs(eRender, { eConsole });
+    return epvs.empty() ? nullptr : epvs.front();
+}
 
 // ─────────────────────────────────────────────
 //  Mikrofon – Get / Set / Toggle
 // ─────────────────────────────────────────────
 bool GetMicMuteState() {
-    auto* epv = GetDefaultCaptureEPV();
-    if (!epv) return false;
-    BOOL m = FALSE;
-    epv->GetMute(&m);
-    epv->Release();
-    return m != FALSE;
+    const auto epvs = GetDefaultCaptureEPVs();
+    bool allMuted = !epvs.empty();
+    for (auto* epv : epvs) {
+        BOOL m = FALSE;
+        epv->GetMute(&m);
+        epv->Release();
+        allMuted = allMuted && (m != FALSE);
+    }
+    return allMuted;
 }
 
 void SetMicMuteState(bool mute) {
-    auto* epv = GetDefaultCaptureEPV();
-    if (!epv) return;
-    epv->SetMute(mute ? TRUE : FALSE, nullptr);
-    epv->Release();
+    for (auto* epv : GetDefaultCaptureEPVs()) {
+        epv->SetMute(mute ? TRUE : FALSE, nullptr);
+        epv->Release();
+    }
 }
 
 void ToggleMicMute() {
@@ -164,17 +187,26 @@ static std::vector<BYTE> BuildTwoToneWav(double firstHz, double secondHz) {
     return wav;
 }
 
-void PlayPinSound(PinResult result) {
-    // SND_ASYNC çalarken belleği okur; tamponlar bu yüzden statiktir.
-    static const std::vector<BYTE> pinned   = BuildTwoToneWav(660.0, 880.0);   // Yükselen
-    static const std::vector<BYTE> unpinned = BuildTwoToneWav(880.0, 660.0);   // Alçalan
-    static const std::vector<BYTE> failed   = BuildTwoToneWav(330.0, 330.0);   // Kalın, çift
-
-    const std::vector<BYTE>& wav = (result == PinResult::Pinned)   ? pinned
-                                 : (result == PinResult::Unpinned) ? unpinned
-                                                                   : failed;
+// SND_ASYNC çalarken belleği okur; verilen tampon bu yüzden statik olmalıdır.
+static void PlayWavFromMemory(const std::vector<BYTE>& wav) {
     PlaySoundW(reinterpret_cast<LPCWSTR>(wav.data()), nullptr,
                SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+}
+
+void PlayErrorSound() {
+    static const std::vector<BYTE> error = BuildTwoToneWav(330.0, 330.0);      // Kalın, çift
+    PlayWavFromMemory(error);
+}
+
+void PlayPinSound(PinResult result) {
+    static const std::vector<BYTE> pinned   = BuildTwoToneWav(660.0, 880.0);   // Yükselen
+    static const std::vector<BYTE> unpinned = BuildTwoToneWav(880.0, 660.0);   // Alçalan
+
+    switch (result) {
+        case PinResult::Pinned:   PlayWavFromMemory(pinned);   break;
+        case PinResult::Unpinned: PlayWavFromMemory(unpinned); break;
+        case PinResult::Failed:   PlayErrorSound();            break;
+    }
 }
 
 // ─────────────────────────────────────────────
@@ -209,8 +241,9 @@ public:
     }
 
     STDMETHODIMP OnNotify(PAUDIO_VOLUME_NOTIFICATION_DATA pNotify) override {
+        // Tek aygıtın durumu yetmez; dinleyici tüm mikrofonları yeniden okur
         if (pNotify && m_cb) {
-            m_cb(pNotify->bMuted != FALSE);
+            m_cb();
         }
         return S_OK;
     }
@@ -279,35 +312,34 @@ private:
 
 static IMMDeviceEnumerator*         g_pDeviceEnum   = nullptr;
 static MicDeviceNotificationClient* g_pDeviceNotify = nullptr;
-static IAudioEndpointVolume*        g_pObservedEPV  = nullptr;
 static MicEndpointCallback*         g_pMicCallback  = nullptr;
 static MicChangeCallback            g_savedMicCb;
+static std::vector<IAudioEndpointVolume*> g_observedEPVs;   // Dinleyicinin kayıtlı olduğu mikrofonlar
 
-static void DetachMicEndpoint() {
-    if (g_pObservedEPV && g_pMicCallback) {
-        g_pObservedEPV->UnregisterControlChangeNotify(g_pMicCallback);
+static void DetachMicEndpoints() {
+    for (auto* epv : g_observedEPVs) {
+        epv->UnregisterControlChangeNotify(g_pMicCallback);
+        epv->Release();
     }
+    g_observedEPVs.clear();
+
     if (g_pMicCallback) {
         g_pMicCallback->Release();
         g_pMicCallback = nullptr;
     }
-    if (g_pObservedEPV) {
-        g_pObservedEPV->Release();
-        g_pObservedEPV = nullptr;
-    }
 }
 
-static void AttachMicEndpoint() {
-    DetachMicEndpoint();
+static void AttachMicEndpoints() {
+    DetachMicEndpoints();
     if (!g_savedMicCb) return;
 
-    g_pObservedEPV = GetDefaultCaptureEPV();
-    if (!g_pObservedEPV) return;
-
     g_pMicCallback = new MicEndpointCallback(g_savedMicCb);
-    HRESULT hr = g_pObservedEPV->RegisterControlChangeNotify(g_pMicCallback);
-    if (FAILED(hr)) {
-        DetachMicEndpoint();
+    for (auto* epv : GetDefaultCaptureEPVs()) {
+        if (SUCCEEDED(epv->RegisterControlChangeNotify(g_pMicCallback))) {
+            g_observedEPVs.push_back(epv);
+        } else {
+            epv->Release();
+        }
     }
 }
 
@@ -332,17 +364,17 @@ bool RegisterMicNotification(MicChangeCallback cb, AudioDeviceChangeCallback onD
         }
     }
 
-    AttachMicEndpoint();
-    return (g_pObservedEPV != nullptr || g_pDeviceNotify != nullptr);
+    AttachMicEndpoints();
+    return (!g_observedEPVs.empty() || g_pDeviceNotify != nullptr);
 }
 
 bool RefreshMicNotification() {
-    AttachMicEndpoint();
-    return g_pObservedEPV != nullptr;
+    AttachMicEndpoints();
+    return !g_observedEPVs.empty();
 }
 
 void UnregisterMicNotification() {
-    DetachMicEndpoint();
+    DetachMicEndpoints();
 
     if (g_pDeviceEnum && g_pDeviceNotify) {
         g_pDeviceEnum->UnregisterEndpointNotificationCallback(g_pDeviceNotify);

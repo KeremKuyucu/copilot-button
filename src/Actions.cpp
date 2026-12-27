@@ -16,12 +16,13 @@ static std::wstring ExpandEnvPath(const std::wstring& path) {
     return expanded;
 }
 
-static void LaunchCustomApp(const std::wstring& path) {
+static bool LaunchCustomApp(const std::wstring& path) {
     if (path.empty()) {
-        return;
+        return false;
     }
     std::wstring resolvedPath = ExpandEnvPath(path);
-    ShellExecuteW(nullptr, L"open", resolvedPath.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    HINSTANCE result = ShellExecuteW(nullptr, L"open", resolvedPath.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    return reinterpret_cast<INT_PTR>(result) > 32;   // 32 ve altı hata kodudur
 }
 
 static bool IsTopmost(HWND hwnd) {
@@ -39,7 +40,7 @@ static bool IsShellWindow(HWND hwnd) {
 
 // Pencerenin "her zaman üstte" durumunu değiştirir; sonucu pencereden okuyarak doğrular.
 static PinResult TogglePinned(HWND hwnd) {
-    // Yanıt vermeyen pencerede SetWindowPos hook thread'ini kilitler
+    // Yanıt vermeyen pencerede SetWindowPos ana thread'i kilitler
     if (!hwnd || IsShellWindow(hwnd) || IsHungAppWindow(hwnd)) {
         return PinResult::Failed;
     }
@@ -96,7 +97,7 @@ void DispatchAction(Action act, const Config& cfg) {
         }
 
         case Action::CustomApp:
-            LaunchCustomApp(cfg.customAppPath);
+            if (!LaunchCustomApp(cfg.customAppPath) && cfg.soundFxEnabled) PlayErrorSound();
             break;
 
         case Action::PushToTalk:
