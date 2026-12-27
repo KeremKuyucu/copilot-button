@@ -158,6 +158,10 @@ void KeyHookLogic::OnHoldTimer() {
     if (m_host.killTimer) {
         m_host.killTimer(HookTimer::Hold);
     }
+    // KillTimer kuyruktaki WM_TIMER'ı silmez; tuş bırakıldıysa bas-konuş mikrofonu açık bırakmasın.
+    if (!m_isKeyDown) {
+        return;
+    }
     m_holdTriggered = true;
 
     if (m_cfg.holdAction == Action::PushToTalk) {
@@ -176,22 +180,49 @@ void KeyHookLogic::OnMultiPressTimer() {
     if (m_host.killTimer) {
         m_host.killTimer(HookTimer::MultiPress);
     }
-
-    int count = m_tapCount;
-    m_tapCount = 0;
-
-    Action act = Action::None;
-    switch (count) {
-        case 1: act = m_cfg.action1; break;
-        case 2: act = m_cfg.action2; break;
-        case 3: act = m_cfg.action3; break;
-        case 4: act = m_cfg.action4; break;
-        default: break;
+    // Tuş yeniden basılıyken gelen gecikmiş WM_TIMER seriyi bölmesin; bırakınca zamanlayıcı yeniden kurulur.
+    if (m_isKeyDown) {
+        return;
     }
 
+    const int  count      = m_tapCount;
+    const bool dispatched = m_tapsDispatched;
+    ResetTaps();
+
+    if (!dispatched) {
+        DispatchTaps(count);
+    }
+}
+
+Action KeyHookLogic::ActionForTaps(int count) const {
+    switch (count) {
+        case 1:  return m_cfg.action1;
+        case 2:  return m_cfg.action2;
+        case 3:  return m_cfg.action3;
+        case 4:  return m_cfg.action4;
+        default: return Action::None;
+    }
+}
+
+bool KeyHookLogic::HasActionAboveTaps(int count) const {
+    for (int i = count + 1; i <= MAX_TAPS; ++i) {
+        if (ActionForTaps(i) != Action::None) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void KeyHookLogic::DispatchTaps(int count) {
+    const Action act = ActionForTaps(count);
     if (act != Action::None && m_host.onAction) {
         m_host.onAction(act);
     }
+}
+
+void KeyHookLogic::ResetTaps() {
+    m_tapCount       = 0;
+    m_tapsDispatched = false;
 }
 
 void KeyHookLogic::ResetOnUninstall() {
@@ -217,7 +248,7 @@ void KeyHookLogic::ResetOnDesktopSwitch() {
 
     m_isKeyDown              = false;
     m_holdTriggered          = false;
-    m_tapCount               = 0;
+    ResetTaps();
     m_copState               = CopState::Idle;
     m_shiftSuppressed        = false;
     m_lshiftPassedDown       = false;
@@ -402,6 +433,7 @@ bool KeyHookLogic::HandleCopilotKey(const KeyEvent& ev, ULONGLONG nowMs) {
 
     if (m_pttActive) {
         m_pttActive = false;
+        ResetTaps();
         if (m_host.onPttChanged) {
             m_host.onPttChanged(false, false);
         }
@@ -409,13 +441,20 @@ bool KeyHookLogic::HandleCopilotKey(const KeyEvent& ev, ULONGLONG nowMs) {
     }
 
     if (m_holdTriggered) {
-        m_tapCount = 0;
+        ResetTaps();
         return true;
     }
 
     m_tapCount++;
     if (m_host.killTimer) m_host.killTimer(HookTimer::MultiPress);
     if (m_host.setTimer)  m_host.setTimer(HookTimer::MultiPress, m_cfg.doubleTapMs);
+
+    // Daha uzun bir seriye eylem atanmamışsa beklemeye gerek yok. Zamanlayıcı yine de çalışır:
+    // aynı serideki fazladan tıklamalar yeni bir tek tıklama sayılmaz.
+    if (!m_tapsDispatched && !HasActionAboveTaps(m_tapCount)) {
+        m_tapsDispatched = true;
+        DispatchTaps(m_tapCount);
+    }
     return true;
 }
 

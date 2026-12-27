@@ -23,7 +23,7 @@ ctest --test-dir build --output-on-failure
 - `KeyHookLogic` stays free of Win32 calls and audio code so it can be unit tested. Add a test in `tests/KeyHookTests.cpp` for every state machine change.
 - Tag every `SendInput` in `KeyHook.cpp` with `MAGIC_INJECTED_TAG`, and never block or sleep in `LowLevelProc`; Windows silently removes slow hooks.
 - `IsCopilotKey()` must reject `VK_PACKET`: Unicode `'n'` has the same scan code as the Copilot key.
-- Core Audio callbacks run on other threads; reach the UI only through `PostMessageW`.
+- `KeyHook` runs on its own thread so slow actions cannot stall the keyboard. Its callbacks, like Core Audio callbacks, run off the main thread: do no work in them, only `PostMessageW` to the host window.
 - The app runs without administrator rights (`asInvoker`), so keys pressed in elevated windows never reach the hook. Do not add features that need elevation.
 
 ## Conventions

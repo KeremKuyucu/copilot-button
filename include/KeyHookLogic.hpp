@@ -51,6 +51,7 @@ public:
     static constexpr DWORD     WIN_PASS_DELAY_MS   = 25;
     static constexpr ULONGLONG TRAILING_RELEASE_MS = 80;
     static constexpr ULONGLONG WIN_REPEAT_GAP_MS   = 1500;       // Bundan uzun aradan sonraki LWin-down otomatik tekrar olamaz
+    static constexpr int       MAX_TAPS            = 4;
 
     enum class CopState { Idle, Waiting, Copilot, Passed };
 
@@ -64,7 +65,7 @@ public:
     void OnHoldTimer();
     void OnMultiPressTimer();
     void ResetOnUninstall();
-    // Masaüstü değişiminde (kilit ekranı, UAC) tuş bırakma olayları hook'a ulaşmaz; durumu temizler.
+    // Masaüstü değişiminde (kilit ekranı, UAC) ve uykuda tuş bırakma olayları hook'a ulaşmaz; durumu temizler.
     void ResetOnDesktopSwitch();
 
     static bool IsOurInjectedKey(const KeyEvent& ev);
@@ -78,6 +79,11 @@ private:
     bool HandleShiftKey(const KeyEvent& ev, ULONGLONG nowMs);
     bool HandleCopilotKey(const KeyEvent& ev, ULONGLONG nowMs);
     bool HandleOtherKey(const KeyEvent& ev);
+
+    Action ActionForTaps(int count) const;
+    bool   HasActionAboveTaps(int count) const;
+    void   DispatchTaps(int count);
+    void   ResetTaps();
 
     void EmitWinDown();
     void EmitWinUp();
@@ -94,6 +100,7 @@ private:
     bool      m_holdTriggered          = false;
     bool      m_pttActive              = false;
     int       m_tapCount               = 0;
+    bool      m_tapsDispatched         = false;  // Seri süre dolmadan çalıştırıldı; kalan tıklamalar yok sayılır
 
     CopState  m_copState               = CopState::Idle;
     bool      m_shiftSuppressed        = false;

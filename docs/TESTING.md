@@ -5,7 +5,10 @@ Run the automated CTest unit-test suite (`ctest --test-dir build --output-on-fai
 > Exit any running instance from the tray first: a second instance exits immediately. `CopilotButton.exe` can be run from any folder and never installs anything.
 
 ## KeyHook & Anti-Leak
-- Test 1, 2, 3, and 4 Copilot key taps, plus press-and-hold (and Push-to-Talk if configured).
+- Test 1, 2, 3, and 4 Copilot key taps, plus press-and-hold (and Push-to-Talk if configured). The 4th tap acts at once; a 5th quick tap does nothing.
+- Type while the held action launches its app: no key is delayed or lost.
+- Set `customAppPath` to a missing file and hold the key: a low double tone plays.
+- Put the PC to sleep and wake it: the Copilot key works on the first press.
 - Test fast `LShift` + letter typing, `Shift + Click`, standalone `LWin` (Start Menu), `Win+D`, and `Win+Shift+S`.
 - Verify no stuck `Win` or `Shift` keys remain after gestures.
 - Press `Win+L`, unlock, then press `Win+E`: Explorer must open on the first try. Repeat after a UAC prompt.
@@ -15,6 +18,8 @@ Run the automated CTest unit-test suite (`ctest --test-dir build --output-on-fai
 ## Audio & MicOverlay
 - Toggle mic mute, master mute, and deafen via Copilot actions.
 - Toggle mic mute externally (Windows Settings or headset button) and switch the default capture device.
+- Set different default and default communications microphones: one tap mutes both, and unmuting either one in Windows Settings hides the badge.
+- Take a screenshot or share the screen while muted: the badge stays on your display but is missing from the capture.
 - Confirm the `MICROPHONE MUTED` badge tracks mute state accurately and scales cleanly across DPI changes.
 
 ## Media Controls

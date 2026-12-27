@@ -84,14 +84,17 @@ if (Test-Path $manifestFile) {
     Write-Host "  [OK] $manifestFile" -ForegroundColor Green
 }
 
-# 3. README.md
-$readmeFile = "README.md"
-if (Test-Path $readmeFile) {
-    $content = [System.IO.File]::ReadAllText($readmeFile, [System.Text.Encoding]::UTF8)
-    $content = [regex]::Replace($content, 'badge/Release-v[\d\.]+', "badge/Release-v$NewVersion")
-    [System.IO.File]::WriteAllText($readmeFile, $content, $utf8NoBom)
-    Write-Host "  [OK] $readmeFile" -ForegroundColor Green
+# 3. docs/architecture.md
+$archFile = "docs/architecture.md"
+$archPattern = '(\*\*Copilot Button\*\* \(v)\d+\.\d+\.\d+'
+$content = [System.IO.File]::ReadAllText($archFile, [System.Text.Encoding]::UTF8)
+if ($content -notmatch $archPattern) {
+    Write-Host "[HATA] $archFile icinde surum numarasi bulunamadi!" -ForegroundColor Red
+    exit 1
 }
+$content = [regex]::Replace($content, $archPattern, "`${1}$NewVersion")
+[System.IO.File]::WriteAllText($archFile, $content, $utf8NoBom)
+Write-Host "  [OK] $archFile" -ForegroundColor Green
 
 Write-Host "`nTum dosyalar $NewVersion surumune basariyla guncellendi!" -ForegroundColor Green
 
@@ -101,7 +104,7 @@ Write-Host "`nGit islemleri yurutuluyor..." -ForegroundColor Cyan
 $filesToStage = @(
     "resources/app.rc",
     "resources/app.manifest",
-    "README.md"
+    "docs/architecture.md"
 )
 
 git add @filesToStage

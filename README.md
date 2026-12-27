@@ -8,7 +8,8 @@ A small Windows utility I built for myself to remap my laptop's Copilot key (`LW
 
 - Intercepts the Copilot key via a low-level keyboard hook (`WH_KEYBOARD_LL`) without breaking normal `Win+*` or `Shift+*` shortcuts.
 - Maps 1–4 taps and press-and-hold to actions (`MicMute`, `PushToTalk`, `PlayPause`, `NextTrack`, `PrevTrack`, `MasterMute`, `ToggleDeafen`, `LockScreen`, `PinWindow`, `CustomApp`, `None`).
-- Shows a persistent microphone mute status overlay when muted.
+- Mutes both the default and the default communications microphone (the one Discord and Teams use).
+- Shows a persistent microphone mute status overlay when muted, visible only to you: it is left out of screen sharing and screenshots.
 - All settings are compiled directly from `include/Config.hpp` (no external config file).
 
 ## Usage
@@ -21,7 +22,7 @@ Download and run `CopilotButtonSetup.exe`. It installs to `%LOCALAPPDATA%\Progra
 
 ## Configuration
 
-There is no external `config.ini`. Edit the values in `include/Config.hpp` (actions, `customAppPath`, timings, and sound options) and rebuild.
+There is no external `config.ini`. Edit the values in `include/Config.hpp` (actions, `customAppPath`, timings, sound and overlay options) and rebuild.
 
 ### Want different settings?
 

@@ -71,6 +71,16 @@ struct TestHarness {
         return logic.ProcessKeyEvent({ KeyHookLogic::VK_COP1, KeyHookLogic::SC_COP, 0, 0, down }, nowMs);
     }
 
+    // Full LWin -> LShift -> F23 tap (45 ms)
+    void Tap(ULONGLONG t) {
+        PressWin(t, true);
+        PressShift(t + 2, true);
+        PressF23(t + 4, true);
+        PressF23(t + 40, false);
+        PressShift(t + 42, false);
+        PressWin(t + 45, false);
+    }
+
     bool PressKey(DWORD vk, DWORD scan, ULONGLONG nowMs, bool down, DWORD flags = 0) {
         return logic.ProcessKeyEvent({ vk, scan, flags, 0, down }, nowMs);
     }
@@ -377,6 +387,98 @@ void TestLostKeyUpRecovery() {
     }
 }
 
+void TestImmediateTapDispatch() {
+    Config cfg;
+    cfg.action1    = Action::MicMute;
+    cfg.action2    = Action::PlayPause;
+    cfg.action3    = Action::NextTrack;
+    cfg.action4    = Action::PinWindow;
+    cfg.holdAction = Action::PushToTalk;
+
+    // Fewer taps wait for the window, the 4th fires at once, extra taps are ignored
+    {
+        TestHarness h(cfg);
+        for (int i = 0; i < 3; ++i) h.Tap(100 + i * 100);
+        CHECK(h.actions.empty());
+        h.Tap(400);
+        CHECK(h.actions.size() == 1 && h.actions[0] == Action::PinWindow);
+        h.Tap(500);
+        CHECK(h.actions.size() == 1);
+        CHECK(!h.setTimers.empty() && h.setTimers.back().timer == HookTimer::MultiPress);
+        h.logic.OnMultiPressTimer();
+        CHECK(h.actions.size() == 1);
+
+        // The next burst starts from zero
+        h.Tap(1000);
+        CHECK(h.actions.size() == 1);
+        h.logic.OnMultiPressTimer();
+        CHECK(h.actions.size() == 2 && h.actions[1] == Action::MicMute);
+    }
+
+    // Only a single tap is mapped: no wait at all
+    {
+        Config single = cfg;
+        single.action2 = single.action3 = single.action4 = Action::None;
+        TestHarness h(single);
+        h.Tap(100);
+        CHECK(h.actions.size() == 1 && h.actions[0] == Action::MicMute);
+        h.logic.OnMultiPressTimer();
+        CHECK(h.actions.size() == 1);
+    }
+
+    // A gap in the mapping still waits for the longer burst
+    {
+        Config gap = cfg;
+        gap.action2 = gap.action3 = Action::None;
+        TestHarness h(gap);
+        h.Tap(100);
+        CHECK(h.actions.empty());
+    }
+
+    // Tap, then push-to-talk: the first tap must not leak into the next burst
+    {
+        TestHarness h(cfg);
+        h.Tap(100);
+        h.PressF23(200, true);
+        h.logic.OnHoldTimer();
+        CHECK(h.logic.IsPttActive());
+        h.PressF23(900, false);
+        h.Tap(2000);
+        h.logic.OnMultiPressTimer();
+        CHECK(h.actions.size() == 1 && h.actions[0] == Action::MicMute);
+    }
+}
+
+void TestStaleTimerMessages() {
+    Config cfg;
+    cfg.action1    = Action::MicMute;
+    cfg.action2    = Action::PlayPause;
+    cfg.holdAction = Action::PushToTalk;
+
+    // Hold timer delivered after the key is released must not open the microphone
+    {
+        TestHarness h(cfg);
+        h.Tap(100);
+        h.logic.OnHoldTimer();
+        CHECK(!h.logic.IsPttActive());
+        CHECK(h.pttEvents.empty());
+        h.logic.OnMultiPressTimer();
+        CHECK(h.actions.size() == 1 && h.actions[0] == Action::MicMute);
+    }
+
+    // Multi-press timer delivered during the next press must not split the burst
+    {
+        TestHarness h(cfg);
+        h.Tap(100);
+        h.PressF23(300, true);
+        h.logic.OnMultiPressTimer();
+        CHECK(h.actions.empty());
+        h.PressF23(340, false);
+        h.logic.OnMultiPressTimer();
+        CHECK(h.actions.size() == 1 && h.actions[0] == Action::PlayPause);
+    }
+}
+
 } // namespace
 
 int main() {
@@ -389,6 +491,8 @@ int main() {
     TestTrailingReleaseWindow();
     TestTapsHoldAndPtt();
     TestLostKeyUpRecovery();
-    std::cout << "All 9 KeyHookLogic test suites passed.\n";
+    TestImmediateTapDispatch();
+    TestStaleTimerMessages();
+    std::cout << "All 11 KeyHookLogic test suites passed.\n";
     return 0;
 }

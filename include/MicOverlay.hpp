@@ -6,7 +6,7 @@
 
 class MicOverlay {
 public:
-    MicOverlay() = default;
+    explicit MicOverlay(bool hideFromCapture) : m_hideFromCapture(hideFromCapture) {}
     ~MicOverlay();
 
     bool Create();
@@ -22,6 +22,7 @@ private:
     void UpdateLayout();
     void OnPaint(HWND hwnd);
 
+    bool m_hideFromCapture;
     HWND m_hwnd    = nullptr;
     bool m_visible = false;
     int  m_x       = 20;

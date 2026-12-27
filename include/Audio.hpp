@@ -7,8 +7,9 @@
 
 // ─────────────────────────────────────────────
 //  Mikrofon işlemleri
+//  Varsayılan ve varsayılan iletişim (Discord, Teams) mikrofonlarını birlikte yönetir.
 // ─────────────────────────────────────────────
-bool GetMicMuteState();
+bool GetMicMuteState();   // Yalnızca hepsi susturulmuşsa true
 void SetMicMuteState(bool mute);
 void ToggleMicMute();
 
@@ -33,6 +34,8 @@ void SendMediaKey(WORD vk);
 // ─────────────────────────────────────────────
 void PlayMicSound(bool muted);
 
+void PlayErrorSound();
+
 enum class PinResult { Pinned, Unpinned, Failed };
 void PlayPinSound(PinResult result);
 
@@ -41,7 +44,7 @@ void PlayPinSound(PinResult result);
 //  Donanım kulaklık düğmesi veya Windows ayarlarından
 //  gelen değişiklikleri anında yakalar.
 // ─────────────────────────────────────────────
-using MicChangeCallback         = std::function<void(bool isMuted)>;
+using MicChangeCallback         = std::function<void()>;   // Güncel durum GetMicMuteState() ile okunur
 using AudioDeviceChangeCallback = std::function<void()>;
 bool RegisterMicNotification(MicChangeCallback cb, AudioDeviceChangeCallback onDeviceChanged = nullptr);
 bool RefreshMicNotification();

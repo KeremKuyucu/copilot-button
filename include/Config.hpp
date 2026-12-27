@@ -51,5 +51,8 @@ struct Config {
     DWORD        holdMs             = 250;
 
     // Ses davranışları
-    bool         soundFxEnabled     = true;   // Mikrofon ve pencere sabitleme ses efektleri
+    bool         soundFxEnabled     = true;   // Mikrofon, pencere sabitleme ve hata ses efektleri
+
+    // Susturma rozeti
+    bool         hideBadgeFromCapture = true; // Ekran paylaşımı, kayıt ve ekran görüntülerinde gizle
 };

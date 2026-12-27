@@ -19,6 +19,8 @@
 //  Özel mesajlar (Thread-safe dahili bildirimler)
 // ─────────────────────────────────────────────
 static constexpr UINT WM_USER_MIC_STATE_CHANGED    = WM_USER + 101;
+static constexpr UINT WM_USER_ACTION               = WM_USER + 102;   // wParam: Action
+static constexpr UINT WM_USER_PTT_CHANGED          = WM_USER + 103;   // wParam: bas-konuş etkin mi
 static constexpr UINT WM_USER_AUDIO_DEVICE_CHANGED = WM_USER + 105;
 
 static const wchar_t* APP_WND_CLASS   = L"CopilotButtonHost";
@@ -31,6 +33,13 @@ static KeyHook*        g_pHook           = nullptr;
 static TrayManager*    g_pTray           = nullptr;
 static UINT            g_uTaskbarRestart = 0;
 static HANDLE          g_hAppMutex       = nullptr;
+static bool            g_pttActive       = false;   // Mikrofonu bas-konuş açtı
+
+static void UpdateMicBadge() {
+    if (g_pMicOverlay) {
+        g_pMicOverlay->SetMuted(GetMicMuteState());
+    }
+}
 
 static LRESULT CALLBACK HostWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     if (msg == g_uTaskbarRestart) {
@@ -47,18 +56,31 @@ static LRESULT CALLBACK HostWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
             }
             return 0;
 
+        case WM_USER_ACTION:
+            DispatchAction(static_cast<Action>(wParam), g_cfg);
+            UpdateMicBadge();
+            return 0;
+
+        case WM_USER_PTT_CHANGED:
+            g_pttActive = (wParam != 0);
+            HandlePttStateChanged(g_pttActive, false, g_cfg);
+            UpdateMicBadge();
+            return 0;
+
         case WM_USER_MIC_STATE_CHANGED:
-            if (g_pMicOverlay) {
-                g_pMicOverlay->SetMuted(wParam != 0);
-            }
+            UpdateMicBadge();
             return 0;
 
         case WM_USER_AUDIO_DEVICE_CHANGED:
             RefreshMicNotification();
-            if (g_pMicOverlay) {
-                g_pMicOverlay->SetMuted(GetMicMuteState());
-            }
+            UpdateMicBadge();
             return 0;
+
+        case WM_POWERBROADCAST:
+            if (wParam == PBT_APMRESUMEAUTOMATIC && g_pHook) {
+                g_pHook->RequestRenew();
+            }
+            return TRUE;
 
         case WM_SETTINGCHANGE:
         case WM_DISPLAYCHANGE:
@@ -134,12 +156,11 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int) {
                                 nullptr, nullptr, hInst, nullptr);
 
     // ── Kalıcı Mikrofon Rozeti ────────────────────────────────────────
-    MicOverlay micOverlay;
+    MicOverlay micOverlay(g_cfg.hideBadgeFromCapture);
     g_pMicOverlay = &micOverlay;
     micOverlay.Create();
 
-    bool initialMicMute = GetMicMuteState();
-    micOverlay.SetMuted(initialMicMute);
+    UpdateMicBadge();
 
     // ── Sistem Tepsisi (Tray Icon) ───────────────────────────────────
     TrayManager tray;
@@ -154,9 +175,9 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int) {
 
     // ── Harici Mikrofon Senkronizasyonu (Core Audio Callback) ─────────
     RegisterMicNotification(
-        [hWnd](bool isMuted) {
+        [hWnd]() {
             if (hWnd && IsWindow(hWnd)) {
-                PostMessageW(hWnd, WM_USER_MIC_STATE_CHANGED, isMuted ? 1 : 0, 0);
+                PostMessageW(hWnd, WM_USER_MIC_STATE_CHANGED, 0, 0);
             }
         },
         [hWnd]() {
@@ -166,23 +187,19 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int) {
         }
     );
 
-    // ── Keyboard hook ─────────────────────────────────────────────────
+    // ── Keyboard hook (kendi thread'inde; eylemler buraya iletiyle gelir) ─
     KeyHook hook;
     g_pHook = &hook;
     hook.UpdateConfig(g_cfg);
 
     bool installed = hook.Install(
-        [&](Action act) {
-            DispatchAction(act, g_cfg);
-
-            bool m = GetMicMuteState();
-            PostMessageW(hWnd, WM_USER_MIC_STATE_CHANGED, m ? 1 : 0, 0);
+        [hWnd](Action act) {
+            PostMessageW(hWnd, WM_USER_ACTION, static_cast<WPARAM>(act), 0);
         },
-        hWnd,
         [hWnd](bool active, bool silent) {
-            HandlePttStateChanged(active, silent, g_cfg);
-            if (!silent && hWnd && IsWindow(hWnd)) {
-                PostMessageW(hWnd, WM_USER_MIC_STATE_CHANGED, active ? 0 : 1, 0);
+            // Sessiz bildirim yalnızca kapanışta gelir; mikrofonu aşağıda ana thread kapatır.
+            if (!silent) {
+                PostMessageW(hWnd, WM_USER_PTT_CHANGED, active ? 1 : 0, 0);
             }
         }
     );
@@ -198,6 +215,9 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int) {
         return 2;
     }
 
+    // Modern Standby'da uyanma bildirimi yalnızca kayıtlı pencerelere gelir
+    HPOWERNOTIFY powerNotify = RegisterSuspendResumeNotification(hWnd, DEVICE_NOTIFY_WINDOW_HANDLE);
+
     // ── Mesaj döngüsü ─────────────────────────────────────────────────
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
@@ -205,8 +225,13 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int) {
         DispatchMessageW(&msg);
     }
 
+    if (powerNotify) UnregisterSuspendResumeNotification(powerNotify);
     hook.Uninstall();
     g_pHook = nullptr;
+    if (g_pttActive) {
+        // Tuş basılıyken çıkıldı ya da bırakma iletisi pencereyle birlikte kayboldu
+        HandlePttStateChanged(false, true, g_cfg);
+    }
     UnregisterMicNotification();
     micOverlay.Destroy();
     g_pMicOverlay = nullptr;
