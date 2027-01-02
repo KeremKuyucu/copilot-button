@@ -9,9 +9,14 @@
 #   1. Run reusable CI workflow (sync, py_compile, strict build, static check, CTest, smoke test)
 #   2. Download unsigned CopilotButton.exe artifact
 #   3. Verify version consistency across binary, app.rc, app.manifest
-#   4. Generate release notes with Gemini API if missing
+#   4. Take the release notes from the repository, otherwise write them with Gemini
 #   5. Sign CopilotButton.exe, build CopilotButtonSetup.exe from it, then sign the installer
 #   6. Generate SHA256SUMS.txt & publish GitHub Release
+#
+# If Gemini cannot write the notes, nothing is published and the run waits:
+#   - "Re-run failed jobs" asks Gemini again without rebuilding the app
+#   - to write them yourself, commit .github/releases/RELEASE_<version>.md
+#     to main first; the re-run uses them
 # ============================================================
 
 name: Copilot Button Release
@@ -126,23 +131,34 @@ jobs:
         with:
           python-version: '3.12'
 
-      # ── Generate release notes via Gemini API if missing ───
-      - name: Generate release notes (Gemini API)
+      # ── Release notes: repository first, otherwise Gemini ──
+      - name: Prepare release notes
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        shell: pwsh
+        shell: bash
         run: |
-          $v = "${{ steps.ver.outputs.version }}"
-          $notesFile = ".github\releases\RELEASE_$v.md"
+          VERSION="${{ steps.ver.outputs.version }}"
+          NOTES_FILE=".github/releases/RELEASE_${VERSION}.md"
 
-          if (Test-Path $notesFile) {
-            Write-Host "Release notes already present: $notesFile"
-          } elseif ($env:GEMINI_API_KEY) {
-            Write-Host "Generating release notes via Gemini API for v$v..."
-            python .github/scripts/generate_release_notes.py --engine gemini --version $v
-          } else {
-            Write-Warning "GEMINI_API_KEY not configured and release notes not present."
-          }
+          # Notes written by hand may reach main after the tag
+          if [ ! -s "$NOTES_FILE" ]; then
+            git fetch --quiet origin main
+            if git cat-file -e "FETCH_HEAD:$NOTES_FILE" 2>/dev/null; then
+              mkdir -p .github/releases
+              git show "FETCH_HEAD:$NOTES_FILE" > "$NOTES_FILE"
+            fi
+          fi
+
+          if [ -s "$NOTES_FILE" ]; then
+            echo "Using the release notes in the repository."
+            exit 0
+          fi
+
+          python .github/scripts/generate_release_notes.py --engine gemini --version "$VERSION" || true
+          if [ ! -s "$NOTES_FILE" ]; then
+            echo "::error title=Waiting for you::Release notes for v$VERSION could not be written, so nothing was published. Use 'Re-run failed jobs' to try again, or commit $NOTES_FILE to main first (git add -f)."
+            exit 1
+          fi
 
       # ── Locate SignTool ───────────────────────────────────
       - name: Locate SignTool

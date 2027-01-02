@@ -10,6 +10,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -169,10 +170,11 @@ Respond ONLY with a valid JSON object with a single key "release_notes":
 """
 
     models = [
-        "gemini-3.8-flash",
-        "gemini-3.6-flash",
+        "gemini-helium",
+        "gemini-4-hydrogen",
         "gemini-3.5-flash-lite",
-        "gemini-3.1-flash-lite"
+        "gemini-3.1-flash-lite",
+        "gemma-4-31b-it",
     ]
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
@@ -182,23 +184,31 @@ Respond ONLY with a valid JSON object with a single key "release_notes":
     }
 
     last_error = None
-    for model in models:
-        m = model.removeprefix("models/")
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent?key={api_key}"
-        req = urllib.request.Request(
-            url,
-            data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json"}
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=45) as resp:
-                resp_json = json.loads(resp.read().decode("utf-8"))
-                text_content = resp_json["candidates"][0]["content"]["parts"][0]["text"]
-                data = json.loads(text_content)
-                return data["release_notes"].strip()
-        except Exception as e:
-            last_error = e
-            print(f"[!] Model {model} request failed: {e}. Trying fallback...")
+    # Every model can be busy at once, so wait and try them all again
+    for wait_seconds in (0, 30, 90):
+        if wait_seconds:
+            print(f"[*] All models failed; retrying in {wait_seconds}s...", flush=True)
+            time.sleep(wait_seconds)
+        for model in models:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+            req = urllib.request.Request(
+                url,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"}
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=120) as resp:
+                    resp_json = json.loads(resp.read().decode("utf-8"))
+                parts = resp_json["candidates"][0]["content"]["parts"]
+                text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
+                # Gemma may wrap the JSON in a code fence
+                data = json.loads(text[text.index("{"):text.rindex("}") + 1])
+                notes = data["release_notes"].strip()
+                print(f"[*] Release notes written by {model}")
+                return notes
+            except Exception as e:
+                last_error = e
+                print(f"[!] Model {model} failed: {e}", flush=True)
 
     raise RuntimeError(f"Gemini API request failed on all models: {last_error}")
 
