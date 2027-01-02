@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Copilot Button - GitHub Actions Release Notes Generator
-Generates .github/releases/RELEASE_<version>.md using Google Gemini API and template.
+Generates .github/release-notes/RELEASE_<version>.md using Google Gemini API and template.
 """
 
 import argparse
@@ -238,7 +238,7 @@ def main():
 
     release_notes = generate_with_gemini(api_key, version, last_tag, commit_log, diff_stat, template)
 
-    releases_dir = PROJECT_ROOT / ".github" / "releases"
+    releases_dir = PROJECT_ROOT / ".github" / "release-notes"
     releases_dir.mkdir(parents=True, exist_ok=True)
     target_file = releases_dir / f"RELEASE_{version}.md"
 

@@ -20,11 +20,6 @@ config*.ini
 *.pfx
 *.key
 
-# Release notes drafts & artifacts
-RELEASE_*.md
-/RELEASE_*.md
-.github/releases/
-
 # Python
 __pycache__/
 *.pyc

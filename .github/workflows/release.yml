@@ -15,7 +15,7 @@
 #
 # If Gemini cannot write the notes, nothing is published and the run waits:
 #   - "Re-run failed jobs" asks Gemini again without rebuilding the app
-#   - to write them yourself, commit .github/releases/RELEASE_<version>.md
+#   - to write them yourself, commit .github/release-notes/RELEASE_<version>.md
 #     to main first; the re-run uses them
 # ============================================================
 
@@ -138,13 +138,13 @@ jobs:
         shell: bash
         run: |
           VERSION="${{ steps.ver.outputs.version }}"
-          NOTES_FILE=".github/releases/RELEASE_${VERSION}.md"
+          NOTES_FILE=".github/release-notes/RELEASE_${VERSION}.md"
 
           # Notes written by hand may reach main after the tag
           if [ ! -s "$NOTES_FILE" ]; then
             git fetch --quiet origin main
             if git cat-file -e "FETCH_HEAD:$NOTES_FILE" 2>/dev/null; then
-              mkdir -p .github/releases
+              mkdir -p .github/release-notes
               git show "FETCH_HEAD:$NOTES_FILE" > "$NOTES_FILE"
             fi
           fi
@@ -156,7 +156,7 @@ jobs:
 
           python .github/scripts/generate_release_notes.py --engine gemini --version "$VERSION" || true
           if [ ! -s "$NOTES_FILE" ]; then
-            echo "::error title=Waiting for you::Release notes for v$VERSION could not be written, so nothing was published. Use 'Re-run failed jobs' to try again, or commit $NOTES_FILE to main first (git add -f)."
+            echo "::error title=Waiting for you::Release notes for v$VERSION could not be written, so nothing was published. Use 'Re-run failed jobs' to try again, or commit $NOTES_FILE to main first."
             exit 1
           fi
 
@@ -301,12 +301,12 @@ jobs:
         with:
           tag_name: v${{ steps.ver.outputs.version }}
           name: Copilot Button v${{ steps.ver.outputs.version }}
-          body_path: ${{ hashFiles(format('.github/releases/RELEASE_{0}.md', steps.ver.outputs.version)) != '' && format('.github/releases/RELEASE_{0}.md', steps.ver.outputs.version) || '' }}
+          body_path: ${{ hashFiles(format('.github/release-notes/RELEASE_{0}.md', steps.ver.outputs.version)) != '' && format('.github/release-notes/RELEASE_{0}.md', steps.ver.outputs.version) || '' }}
           files: |
             dist/CopilotButtonSetup.exe
             dist/SHA256SUMS.txt
           draft: false
           prerelease: false
-          generate_release_notes: ${{ hashFiles(format('.github/releases/RELEASE_{0}.md', steps.ver.outputs.version)) == '' }}
+          generate_release_notes: ${{ hashFiles(format('.github/release-notes/RELEASE_{0}.md', steps.ver.outputs.version)) == '' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
